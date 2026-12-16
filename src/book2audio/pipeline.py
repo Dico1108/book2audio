@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -93,18 +94,23 @@ def extract_book(input_path: Path, kind: InputKind, opts: RunOptions, work: Path
 
 def synthesize_chapters(book: Book, engine: TTSEngine, voice: str, wav_dir: Path,
                         rules, log: Callable[[str], None]) -> list[ChapterAudio]:
-    """Generate one WAV per chapter. Chapters with an existing WAV are skipped (resume)."""
+    """Generate one WAV per chapter. Chapters with an existing WAV are skipped (resume).
+
+    The WAV name includes a hash of the spoken text and voice, so if the chapter text or the
+    pronunciations change, the chapter is regenerated instead of reusing stale audio.
+    """
     wav_dir.mkdir(parents=True, exist_ok=True)
     result: list[ChapterAudio] = []
     total = len(book.chapters)
     for number, chapter in enumerate(book.chapters, start=1):
-        wav = wav_dir / f"{number:03d}.wav"
+        spoken = apply_pronunciations(f"{chapter.title}.\n\n{chapter.text}", rules)
+        digest = hashlib.sha256(f"{voice}\n{spoken}".encode("utf-8")).hexdigest()[:12]
+        wav = wav_dir / f"{number:03d}_{digest}.wav"
         label = f"[{number}/{total}] {chapter.title}"
         if wav.exists() and wav.stat().st_size > 0:
             log(f"{label}: already done, skipping")
         else:
             log(f"{label}: generating audio...")
-            spoken = apply_pronunciations(f"{chapter.title}.\n\n{chapter.text}", rules)
             audio = engine.synthesize(spoken, voice)
             if audio.size == 0:
                 raise RuntimeError(f"TTS produced no audio for chapter: {chapter.title}")
@@ -138,9 +144,9 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
     chapter_dir = out / "chapters"
     mp3s: list[ChapterAudio] = []
     for number, (chapter, audio) in enumerate(zip(book.chapters, chapters), start=1):
+        # Always re-encode so an MP3 can never be older than the chapter audio it came from.
         mp3 = chapter_dir / f"{number:02d} - {_safe_title(chapter.title)}.mp3"
-        if not mp3.exists():
-            wav_to_mp3(audio.wav, mp3, chapter.title, book.author, number)
+        wav_to_mp3(audio.wav, mp3, chapter.title, book.author, number)
         mp3s.append(ChapterAudio(title=chapter.title, wav=audio.wav))
     log(f"Per-chapter MP3s in {chapter_dir}")
 

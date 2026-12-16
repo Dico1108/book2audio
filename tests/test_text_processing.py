@@ -49,6 +49,24 @@ def test_basic_cleanup_rejoins_hyphens_and_removes_page_numbers_and_markers():
     assert "here and goes on. Then more." in out or "here and goes on Then more." in out
 
 
+def test_basic_cleanup_only_marks_real_headings():
+    raw = (
+        "power to change out of recognition and\n"
+        "yet remain the same.\n"
+        "Part II: Shopkeepers at War\n"
+        "1\n"
+        "I began this book.\n\n"
+        "the story was that part in imperial administration. And what was true of the\n"
+        "lower classes was also true of the rest of the empire, as far as anyone could tell.\n"
+        "Part of the empire is gone.\n"
+    )
+    out = clean(raw)
+    assert "<<<CHAPTER: Part II: Shopkeepers at War>>>" in out
+    assert "<<<CHAPTER: part" not in out
+    assert "<<<CHAPTER: Part of the empire" not in out
+    assert "I began this book." in out  # uppercase I is a word, not a page number
+
+
 def test_basic_cleanup_fixes_ligatures():
     assert clean("the ﬁrst ﬂoor") == "the first floor"
 

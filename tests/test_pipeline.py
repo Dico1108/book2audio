@@ -51,7 +51,7 @@ def test_rerun_resumes_without_regenerating(sample_epub, fake_engine, tmp_path):
 def test_interrupted_run_resumes_from_missing_chapter(sample_epub, fake_engine, tmp_path):
     opts = _opts(tmp_path)
     build_audiobook(sample_epub, fake_engine, opts, lambda q: True, lambda m: None)
-    wav = tmp_path / "work" / sample_epub.stem / "wav" / "002.wav"
+    (wav,) = (tmp_path / "work" / sample_epub.stem / "wav").glob("002_*.wav")
     wav.unlink()  # pretend the run died during chapter 2
     before = len(fake_engine.calls)
     build_audiobook(sample_epub, fake_engine, opts, lambda q: True, lambda m: None)
@@ -59,6 +59,21 @@ def test_interrupted_run_resumes_from_missing_chapter(sample_epub, fake_engine, 
 
 
 @needs_ffmpeg
+def test_changed_chapter_text_is_regenerated_not_reused(sample_epub, fake_engine, tmp_path):
+    opts = _opts(tmp_path)
+    build_audiobook(sample_epub, fake_engine, opts, lambda q: True, lambda m: None)
+    wav_dir = tmp_path / "work" / sample_epub.stem / "wav"
+    before = sorted(p.name for p in wav_dir.glob("*.wav"))
+
+    # Change the pronunciation rules: spoken text changes, so the old WAVs must not be reused.
+    pron = tmp_path / "pron.txt"
+    pron.write_text("Chapter = Chapter\nmorning = mourning\n", encoding="utf-8")
+    opts.pronunciations = pron
+    build_audiobook(sample_epub, fake_engine, opts, lambda q: True, lambda m: None)
+    after = sorted(p.name for p in wav_dir.glob("*.wav"))
+    assert set(after) - set(before)  # new audio files were generated
+
+
 def test_text_pdf_no_claude_runs_offline(text_pdf, fake_engine, tmp_path):
     m4b = build_audiobook(text_pdf, fake_engine, _opts(tmp_path), lambda q: True, lambda m: None)
     assert m4b.exists()
