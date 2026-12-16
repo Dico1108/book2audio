@@ -1,0 +1,33 @@
+[project]
+name = "book2audio"
+version = "0.1.0"
+description = "Turn EPUB, PDF and TXT books into audiobooks with a local text-to-speech voice (personal use)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "typer>=0.12",
+    "anthropic>=0.40",
+    "ebooklib>=0.18",
+    "beautifulsoup4>=4.12",
+    "pymupdf>=1.24",
+    "python-dotenv>=1.0",
+    "kokoro>=0.9",
+    "soundfile>=0.12",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+book2audio = "book2audio.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/book2audio"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

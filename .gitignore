@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+dist/
+build/
+
+# Secrets
+.env
+
+# Model files (Kokoro, etc.)
+models/
+*.onnx
+*.pth
+*.pt
+*.safetensors
+*.bin
+*.ckpt
+
+# Books and audio: never commit these
+input/
+work/
+output/
+*.epub
+*.pdf
+*.txt
+*.m4b
+*.mp3
+*.wav
+*.aac
+*.m4a
+
+# Tool and editor files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
