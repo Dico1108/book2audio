@@ -22,8 +22,10 @@ models/
 
 # Books and audio: never commit these
 input/
+uploads/
 work/
 output/
+*.log
 *.epub
 *.pdf
 *.txt
