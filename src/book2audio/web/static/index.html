@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>book2audio</title>
+<style>
+  :root { color-scheme: light dark; --accent: #3b6ea8; --muted: #777; --card: rgba(127,127,127,.08); }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; padding: 16px; max-width: 760px; margin-inline: auto; line-height: 1.4; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+  .sub { color: var(--muted); margin: 0 0 16px; font-size: .9rem; }
+  .panel { background: var(--card); border-radius: 12px; padding: 14px; }
+  input[type=file] { width: 100%; margin: 8px 0; }
+  label.check { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-size: .95rem; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 10px 14px; background: var(--accent); color: #fff; cursor: pointer; min-height: 44px; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  button:disabled { opacity: .5; }
+  .card { background: var(--card); border-radius: 12px; padding: 12px; margin: 10px 0; }
+  .card h3 { font-size: 1rem; margin: 0 0 6px; word-break: break-word; }
+  .badge { display: inline-block; font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--card); border: 1px solid var(--muted); margin-left: 6px; }
+  .question { background: rgba(230, 170, 60, .18); border-radius: 8px; padding: 10px; margin: 8px 0; white-space: pre-wrap; font-size: .92rem; }
+  .log { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .78rem; color: var(--muted); white-space: pre-wrap; max-height: 140px; overflow: auto; margin: 8px 0 0; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .error { color: #c0392b; font-size: .9rem; white-space: pre-wrap; }
+  audio { width: 100%; margin: 4px 0; }
+  .chapter { font-size: .9rem; margin-top: 8px; }
+  a { color: var(--accent); }
+  .empty { color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1>book2audio</h1>
+<p class="sub">Upload a book, approve the cost, then listen here or download it.</p>
+
+<section class="panel">
+  <form id="upload-form">
+    <input type="file" id="file" accept=".pdf,.epub,.txt" required>
+    <label class="check"><input type="checkbox" id="no-claude"> Skip Claude cleanup (free, basic cleanup)</label>
+    <button type="submit" id="upload-btn">Upload</button>
+    <div id="upload-msg" class="sub" style="margin-top:8px"></div>
+  </form>
+</section>
+
+<h2>Jobs</h2>
+<div id="jobs"><p class="empty">No jobs yet.</p></div>
+
+<h2>Library</h2>
+<div id="library"><p class="empty">Finished audiobooks appear here.</p></div>
+
+<script>
+const STATUS_LABEL = {
+  queued: "Queued", running: "Working", awaiting_approval: "Needs approval",
+  done: "Done", failed: "Failed", cancelled: "Cancelled"
+};
+
+function esc(text) {
+  return String(text).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function fileUrl(path, download) {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  return "/files/" + encoded + (download ? "?download=1" : "");
+}
+
+function playerHtml(item) {
+  let html = "";
+  if (item.m4b) {
+    html += `<p><a href="${fileUrl(item.m4b, true)}">Download audiobook (.m4b)</a></p>`;
+  }
+  (item.chapters || []).forEach((path, i) => {
+    const name = path.split("/").pop().replace(/\.mp3$/, "");
+    html += `<div class="chapter">${esc(name)}<audio controls preload="none" src="${fileUrl(path, false)}"></audio></div>`;
+  });
+  return html;
+}
+
+async function api(url, options) {
+  const res = await fetch(url, options);
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail || detail; } catch (e) {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+function jobCard(job) {
+  const label = STATUS_LABEL[job.status] || job.status;
+  let actions = "";
+  if (job.status === "awaiting_approval") {
+    actions = `<div class="actions">
+      <button data-approve="${job.id}" data-yes="true">Approve and continue</button>
+      <button class="secondary" data-approve="${job.id}" data-yes="false">Cancel</button>
+    </div>`;
+  }
+  const question = job.status === "awaiting_approval" && job.question
+    ? `<div class="question">${esc(job.question)}</div>` : "";
+  const error = job.error ? `<div class="error">${esc(job.error)}</div>` : "";
+  const ready = job.status === "done" ? playerHtml({ m4b: job.m4b, chapters: job.chapters }) : "";
+  const log = (job.log || []).slice(-8).map(esc).join("\n");
+  return `<div class="card">
+    <h3>${esc(job.filename)}<span class="badge">${esc(label)}</span></h3>
+    ${question}${error}${actions}${ready}
+    <div class="log">${log}</div>
+  </div>`;
+}
+
+async function refreshJobs() {
+  try {
+    const jobs = await api("/api/jobs");
+    const box = document.getElementById("jobs");
+    box.innerHTML = jobs.length ? jobs.map(jobCard).join("") : '<p class="empty">No jobs yet.</p>';
+  } catch (e) { /* keep the last view; the next poll tries again */ }
+}
+
+async function refreshLibrary() {
+  try {
+    const items = await api("/api/library");
+    const box = document.getElementById("library");
+    box.innerHTML = items.length
+      ? items.map(item => `<div class="card"><h3>${esc(item.name)}</h3>${playerHtml(item)}</div>`).join("")
+      : '<p class="empty">Finished audiobooks appear here.</p>';
+  } catch (e) {}
+}
+
+document.getElementById("jobs").addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-approve]");
+  if (!button) return;
+  button.disabled = true;
+  try {
+    await api(`/api/jobs/${button.dataset.approve}/approve?yes=${button.dataset.yes}`, { method: "POST" });
+  } catch (e) {
+    alert(e.message);
+  }
+  refreshJobs();
+});
+
+document.getElementById("upload-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const file = document.getElementById("file").files[0];
+  if (!file) return;
+  const btn = document.getElementById("upload-btn");
+  const msg = document.getElementById("upload-msg");
+  const noClaude = document.getElementById("no-claude").checked;
+  const form = new FormData();
+  form.append("file", file);
+  btn.disabled = true;
+  msg.textContent = "Uploading " + file.name + "...";
+  try {
+    await api("/api/jobs?no_claude=" + (noClaude ? "true" : "false"), { method: "POST", body: form });
+    msg.textContent = "Uploaded. It will appear under Jobs.";
+    document.getElementById("file").value = "";
+    refreshJobs();
+  } catch (e) {
+    msg.textContent = "Upload failed: " + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+refreshJobs();
+refreshLibrary();
+setInterval(refreshJobs, 3000);
+setInterval(refreshLibrary, 15000);
+</script>
+</body>
+</html>

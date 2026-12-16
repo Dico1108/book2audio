@@ -127,6 +127,38 @@ Matching is whole-word and case-insensitive.
 - Finished chapter WAVs are kept in `work/`. A rerun skips them and only generates the missing chapters.
 - To regenerate a book from scratch, delete its `work/<book name>` folder.
 
+## Web app (upload and listen from your phone)
+
+The web app runs on your laptop. Upload a book in the browser, approve the Claude cost, then listen or download, from your laptop or your phone.
+
+1. Add a password to `.env` (use a long one; it is only for your home network):
+
+   ```text
+   WEB_PASSWORD=pick-a-long-password
+   ```
+
+2. Start the server:
+
+   ```powershell
+   $env:UV_PROJECT_ENVIRONMENT = "C:\Users\contr\.venvs\book2audio"
+   uv run book2audio-web --host 0.0.0.0 --port 8000
+   ```
+
+   It prints two addresses. On the laptop, open `http://127.0.0.1:8000`. On your phone (same Wi-Fi), open the `http://<laptop-ip>:8000` address it prints.
+
+3. The first time, Windows Firewall will ask whether to allow Python to accept connections. Allow it on **Private** networks. Without that, your phone can't connect.
+
+4. Log in with any username and the `WEB_PASSWORD`.
+
+Use `--host 127.0.0.1` to keep it on the laptop only; no password is needed then. The server refuses to start on the network without `WEB_PASSWORD`.
+
+How a job works: upload a PDF, EPUB or TXT. The job waits in the queue, then runs one book at a time. A PDF or TXT that goes to Claude pauses and shows the cost estimate; press **Approve and continue** or **Cancel**. Tick **Skip Claude cleanup** for a free, basic run. When it's done, the page shows the chapters to play and a download link for the `.m4b`.
+
+Notes:
+- Jobs are kept in memory. Finished audiobooks stay in `output/` and show up in the Library after a restart, but a job still running when you stop the server is lost.
+- Uploads are stored in `uploads/` (git-ignored).
+- Traffic is plain HTTP on your home network. Keep the password private and don't open the port to the internet.
+
 ## Rough costs
 
 These are estimates. They depend on the book and on current prices, which the tool confirms before any paid call.

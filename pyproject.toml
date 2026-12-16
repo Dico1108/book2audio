@@ -14,17 +14,26 @@ dependencies = [
     "kokoro>=0.9",
     "soundfile>=0.12",
     "numpy>=1.26",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "python-multipart>=0.0.9",
+    # English model used by Kokoro's text front-end. Pinned by URL so `uv sync` keeps it.
+    "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "httpx>=0.27"]
 
 [project.scripts]
 book2audio = "book2audio.cli:app"
+book2audio-web = "book2audio.web.server:app"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true  # needed for the spaCy model URL dependency
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/book2audio"]
