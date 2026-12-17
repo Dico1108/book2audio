@@ -28,7 +28,7 @@ def _version_callback(value: bool) -> None:
 def main(
     input_file: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True,
                                       help="Path to the book (.epub, .pdf or .txt)."),
-    voice: str = typer.Option(DEFAULT_VOICE, "--voice", help="Kokoro voice name, e.g. af_heart, bm_george."),
+    voice: str = typer.Option(DEFAULT_VOICE, "--voice", help="Kokoro voice name, e.g. bf_emma, bm_lewis."),
     no_claude: bool = typer.Option(True, "--no-claude/--with-claude",
                                    help="Default: skip Claude and use basic regex cleanup (no API calls). "
                                         "Pass --with-claude for Claude cleanup."),

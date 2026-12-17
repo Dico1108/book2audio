@@ -191,6 +191,7 @@
   .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
   .bar span { display: block; height: 100%; background: var(--ink); transition: width .4s ease; }
   .job-meta { font-size: 0.9rem; color: var(--ink-soft); }
+  .voice-line { color: var(--muted); margin: 6px 0 0; }
   .steps span.wait { background: var(--accent); }
   .last-line { color: var(--muted); font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .question { padding: 14px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); white-space: pre-wrap; font-size: .92rem; }
@@ -545,7 +546,7 @@ async function bookMeta(stem) {
   if (meta[stem]) return meta[stem];
   try {
     const b = await api(`/api/books/${encodeURIComponent(stem)}`);
-    meta[stem] = { title: b.title || prettyStem(stem), author: b.author || "", hasText: true, chapters: b.chapters };
+    meta[stem] = { title: b.title || prettyStem(stem), author: b.author || "", hasText: true, chapters: b.chapters, voice: b.voice ?? null };
   } catch {
     meta[stem] = { title: prettyStem(stem), author: "", hasText: false };
   }
@@ -830,7 +831,7 @@ function renderResume() {
       return !finished && (pr.time > 5 || pr.index > 0);
     })
     .sort((a, b) => (b.pr.at || 0) - (a.pr.at || 0))
-    .slice(0, 6);
+    .slice(0, 1);  // only the most recent book, the one to pick up next
   if (!started.length) { $("resume-slot").innerHTML = ""; return; }
   $("resume-slot").innerHTML = `<h2 class="continue-h">Continue listening</h2>` + started.map(({ stem, pr, item }) => {
     const m = meta[stem];
@@ -848,6 +849,13 @@ function renderResume() {
   }).join("");
 }
 
+// Which voice reads this book. Books made before voices were saved have no record.
+function voiceLine(m) {
+  if (!("voice" in m)) return "";
+  if (!m.voice) return `<p class="voice-line">Voice: not recorded for this book</p>`;
+  return `<p class="voice-line">Voice: <b>${esc(m.voice.label)}</b> · ${esc(m.voice.accent)}, ${esc(m.voice.gender.toLowerCase())}</p>`;
+}
+
 function renderDetail(stem) {
   const item = libraryItems.find(i => i.name === stem);
   if (!item) return closeDetail();
@@ -861,6 +869,7 @@ function renderDetail(stem) {
         <div style="min-width:0">
           <h1>${esc(m.title)}</h1>
           <p class="lede">${esc(m.author || "Unknown author")} · ${item.chapters.length} chapters${m.hasText ? "" : " · no saved text, clipping unavailable"}</p>
+          ${voiceLine(m)}
           <div class="actions">
             <button class="btn" data-play-book="${esc(stem)}"><svg aria-hidden="true"><use href="#i-play"/></svg>${pr ? "Resume chapter " + (pr.index + 1) : "Play from start"}</button>
             <button class="btn ghost" data-read="${esc(stem)}">Read along</button>
@@ -928,9 +937,12 @@ let voiceList = [];
 const sampleAudio = $("sample-audio");
 let playingVoice = null;
 
+// The default voice for each gender. Choosing a gender in the filter picks its default.
+const DEFAULT_BY_GENDER = { Female: "bf_emma", Male: "bm_lewis" };
+let selectedVoice = DEFAULT_BY_GENDER.Female;
+
 function chosenVoice() {
-  const checked = document.querySelector("input[name=voice]:checked");
-  return checked ? checked.value : "af_heart";
+  return selectedVoice;
 }
 
 let voiceGender = "all";
@@ -963,6 +975,7 @@ document.querySelector(".voice-tools").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-gender]");
   if (!btn) return;
   voiceGender = btn.dataset.gender;
+  if (DEFAULT_BY_GENDER[voiceGender]) selectedVoice = DEFAULT_BY_GENDER[voiceGender];
   renderVoices();
 });
 $("voice-sort").addEventListener("change", renderVoices);
@@ -977,7 +990,10 @@ async function loadVoices() {
 }
 
 $("voice-list").addEventListener("change", (e) => {
-  if (e.target.name === "voice") renderVoices();
+  if (e.target.name === "voice") {
+    selectedVoice = e.target.value;
+    renderVoices();
+  }
 });
 
 $("voice-list").addEventListener("click", (e) => {

@@ -8,7 +8,7 @@ from typing import Protocol
 
 import numpy as np
 
-DEFAULT_VOICE = "af_heart"
+DEFAULT_VOICE = "bf_emma"  # the default female voice; see also bm_lewis for the default male voice
 PAUSE_SECONDS = 0.4  # silence between TTS segments
 
 
