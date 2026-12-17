@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from .. import book_details
 from ..progress import ProgressStore
 from ..quotes import SORTS, QuoteStore
-from ..voices import VOICE_BY_NAME, VOICES, sample_path, sample_url
+from ..voices import VOICES, resolve_voice, sample_path, sample_url
 from .jobs import JobManager
 
 STATIC = Path(__file__).parent / "static"
@@ -93,6 +93,7 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
                 "label": v.label,
                 "accent": v.accent,
                 "gender": v.gender,
+                "blend": v.blend,
                 "sample": sample_url(v.name) if sample_path(output_root, v.name).is_file() else None,
             }
             for v in VOICES
@@ -152,7 +153,7 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
         """Title, author and chapter list (no text). The text comes from /api/books/{stem}/chapters/{n}."""
         manifest = load_manifest(stem)
         edits = book_details.load(output_root.resolve() / stem)
-        voice = VOICE_BY_NAME.get(manifest.get("voice") or "")
+        voice = resolve_voice(manifest.get("voice") or "")
         return {
             "stem": stem,
             "title": edits.get("title", manifest["title"]),

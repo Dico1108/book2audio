@@ -1032,7 +1032,7 @@ function renderVoices() {
     <div class="voice-row ${v.name === current ? "chosen" : ""}">
       <label>
         <input type="radio" name="voice" value="${esc(v.name)}" ${v.name === current ? "checked" : ""}>
-        <span>${esc(v.label)}<small>${esc(v.accent)} · ${esc(v.gender)}</small></span>
+        <span>${esc(v.label)}<small>${esc(v.accent)} · ${esc(v.gender)}${v.blend ? " · Blend" : ""}</small></span>
       </label>
       <button type="button" class="voice-play" data-sample="${esc(v.name)}" aria-label="Play ${esc(v.label)} sample"
         ${v.sample ? "" : "disabled title=\"No sample yet\""}>${playingVoice === v.name && !sampleAudio.paused ? "❚❚" : "▶"}</button>
