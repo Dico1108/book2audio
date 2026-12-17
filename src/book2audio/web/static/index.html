@@ -99,6 +99,8 @@
 
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 16px; }
   .book { display: flex; flex-direction: column; gap: 8px; border: 0; background: none; padding: 0; text-align: left; }
+  .book-card { position: relative; }
+  .book-read { position: absolute; top: 8px; right: 8px; border: 0; border-radius: 999px; padding: 5px 11px; font: inherit; font-size: .78rem; font-weight: 700; background: var(--accent); color: #fff; cursor: pointer; box-shadow: 0 2px 8px -2px rgba(0,0,0,.4); }
   .book:hover .cover { transform: translateY(-2px); box-shadow: 0 10px 22px -10px rgba(10,20,40,.45); }
   .book-title { font-weight: 650; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .book-meta { color: var(--muted); font-size: .82rem; margin-top: -4px; }
@@ -653,11 +655,14 @@ async function refreshLibrary() {
     const m = meta[item.name];
     const pr = progress[item.name];
     const state = pr ? `Chapter ${pr.index + 1} of ${item.chapters.length}` : `${item.chapters.length} chapters`;
-    return `<button class="book" data-open="${esc(item.name)}" aria-label="${esc(m.title)}${m.author ? " by " + esc(m.author) : ""}">
-      ${cover(m.title, m.author)}
-      <span class="book-title">${esc(m.title)}</span>
-      <span class="book-meta">${esc(m.author ? m.author + " · " : "")}${esc(state)}</span>
-    </button>`;
+    return `<div class="book-card">
+      <button class="book" data-open="${esc(item.name)}" aria-label="${esc(m.title)}${m.author ? " by " + esc(m.author) : ""}">
+        ${cover(m.title, m.author)}
+        <span class="book-title">${esc(m.title)}</span>
+        <span class="book-meta">${esc(m.author ? m.author + " · " : "")}${esc(state)}</span>
+      </button>
+      <button class="book-read" data-read="${esc(item.name)}" aria-label="Read along with ${esc(m.title)}">Read</button>
+    </div>`;
   }).join("");
   if (openStem) renderDetail(openStem);
 }
@@ -707,6 +712,7 @@ function renderDetail(stem) {
           <p class="lede">${esc(m.author || "Unknown author")} · ${item.chapters.length} chapters${m.hasText ? "" : " · no saved text, clipping unavailable"}</p>
           <div class="actions">
             <button class="btn" data-play-book="${esc(stem)}"><svg aria-hidden="true"><use href="#i-play"/></svg>${pr ? "Resume chapter " + (pr.index + 1) : "Play from start"}</button>
+            <button class="btn ghost" data-read="${esc(stem)}">Read along</button>
             <a class="btn ghost" href="${esc(fileUrl(item.m4b))}?download=1" download><svg aria-hidden="true"><use href="#i-down"/></svg>Download .m4b</a>
           </div>
         </div>
@@ -734,6 +740,16 @@ function closeDetail() { openStem = null; $("lib-list").hidden = false; $("lib-d
 function markCurrentChapter() {
   document.querySelectorAll(".chapter").forEach(b => b.setAttribute("aria-current", String(b.dataset.stem === P.stem && Number(b.dataset.playCh) === P.index)));
 }
+// Open the book's text at the saved place (or the start), without starting the audio.
+async function readBook(stem) {
+  const item = libraryItems.find(i => i.name === stem);
+  if (!item) return;
+  const pr = store.get("progress", {})[stem];
+  try {
+    await loadChapter(stem, item.chapters, pr ? pr.index : 0, { seek: pr ? pr.time : null, autoplay: false });
+    openClip();
+  } catch (err) { toast(err.message); }
+}
 function resume(stem) {
   const item = libraryItems.find(i => i.name === stem);
   if (!item) return;
@@ -747,6 +763,7 @@ document.addEventListener("click", (e) => {
   if (t.dataset.open) openDetail(t.dataset.open);
   else if (t.dataset.resume) resume(t.dataset.resume);
   else if (t.dataset.playBook) resume(t.dataset.playBook);
+  else if (t.dataset.read) readBook(t.dataset.read);
   else if (t.hasAttribute("data-close-detail")) { closeDetail(); refreshLibrary(); }
   else if (t.dataset.playCh) {
     const item = libraryItems.find(i => i.name === t.dataset.stem);
