@@ -43,3 +43,9 @@ class ProgressStore:
             data[stem] = entry
             self._save(data)
         return entry
+
+    def remove(self, stem: str) -> None:
+        with self._lock:
+            data = self._load()
+            if data.pop(stem, None) is not None:
+                self._save(data)

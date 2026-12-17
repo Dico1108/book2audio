@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import shutil
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
@@ -152,6 +153,17 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
                 for c in manifest["chapters"]
             ],
         }
+
+    @app.delete("/api/books/{stem}")
+    def delete_book(stem: str) -> dict:
+        """Delete one book's audio and text. Only a folder inside the output folder that has a book.json is removed."""
+        root = output_root.resolve()
+        folder = (root / stem).resolve()
+        if folder.parent != root or not (folder / "book.json").is_file():
+            raise HTTPException(status_code=404, detail="No book with that name.")
+        shutil.rmtree(folder)
+        progress_store.remove(stem)
+        return {"deleted": stem}
 
     @app.get("/api/books/{stem}/chapters/{number}")
     def chapter_text(stem: str, number: int) -> dict:
