@@ -100,6 +100,8 @@
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 16px; }
   .book { display: flex; flex-direction: column; gap: 8px; border: 0; background: none; padding: 0; text-align: left; }
   .book-card { position: relative; }
+  .book-del { position: absolute; top: 6px; left: 6px; width: 28px; height: 28px; border: 0; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+  .book-del:hover, .book-del:focus-visible { background: var(--danger, #c0392b); }
   .book-read { position: absolute; top: 8px; right: 8px; border: 0; border-radius: 999px; padding: 5px 11px; font: inherit; font-size: .78rem; font-weight: 700; background: var(--accent); color: #fff; cursor: pointer; box-shadow: 0 2px 8px -2px rgba(0,0,0,.4); }
   .book:hover .cover { transform: translateY(-2px); box-shadow: 0 10px 22px -10px rgba(10,20,40,.45); }
   .book-title { font-weight: 650; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -669,9 +671,25 @@ async function refreshLibrary() {
         <span class="book-meta">${esc(m.author ? m.author + " · " : "")}${esc(state)}</span>
       </button>
       <button class="book-read" data-read="${esc(item.name)}" aria-label="Read along with ${esc(m.title)}">Read</button>
+      <button class="book-del" data-delete="${esc(item.name)}" aria-label="Delete ${esc(m.title)}" title="Delete">&times;</button>
     </div>`;
   }).join("");
   if (openStem) renderDetail(openStem);
+}
+
+// Delete a book's audio and text after a confirm step. Saved quotes are kept.
+async function deleteBook(stem) {
+  const title = meta[stem]?.title || stem;
+  if (!confirm(`Delete "${title}"? Its audio and text will be removed from this laptop. This cannot be undone. Your saved quotes stay.`)) return;
+  try {
+    await api(`/api/books/${encodeURIComponent(stem)}`, { method: "DELETE" });
+  } catch (err) { toast(err.message); return; }
+  const pg = store.get("progress", {});
+  delete pg[stem];
+  store.set("progress", pg);
+  if (openStem === stem) closeDetail();
+  toast(`Deleted "${title}"`);
+  refreshLibrary();
 }
 
 // Books you have started and not finished, most recent first. Each one resumes where you left off.
@@ -771,6 +789,7 @@ document.addEventListener("click", (e) => {
   else if (t.dataset.resume) resume(t.dataset.resume);
   else if (t.dataset.playBook) resume(t.dataset.playBook);
   else if (t.dataset.read) readBook(t.dataset.read);
+  else if (t.dataset.delete) deleteBook(t.dataset.delete);
   else if (t.hasAttribute("data-close-detail")) { closeDetail(); refreshLibrary(); }
   else if (t.dataset.playCh) {
     const item = libraryItems.find(i => i.name === t.dataset.stem);
