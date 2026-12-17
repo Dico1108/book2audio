@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 
 from ..package import MissingFFmpeg, check_ffmpeg
 from ..pipeline import RunOptions
+from ..quotes import QuoteStore
 from ..tts import DEFAULT_VOICE, get_engine
 from .app import create_app
 from .jobs import JobManager
@@ -69,7 +70,7 @@ def serve(
         output_root=output_dir,
     )
     manager = JobManager(lambda: get_engine("kokoro"), upload_dir, opts)
-    application = create_app(manager, output_dir, password)
+    application = create_app(manager, output_dir, password, QuoteStore(Path("quotes.json")))
 
     typer.echo("")
     typer.echo("book2audio web app is starting.")

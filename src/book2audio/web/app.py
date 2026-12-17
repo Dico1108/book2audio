@@ -2,24 +2,41 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel, Field
 
+from ..quotes import SORTS, QuoteStore
 from .jobs import JobManager
 
 STATIC = Path(__file__).parent / "static"
+
+
+class QuoteIn(BaseModel):
+    book_stem: str
+    chapter_number: int
+    text: str
+    position_seconds: float | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class TagsIn(BaseModel):
+    tags: list[str] = Field(default_factory=list)
 
 
 def _relative(path: Path, root: Path) -> str:
     return path.resolve().relative_to(root.resolve()).as_posix()
 
 
-def create_app(manager: JobManager, output_root: Path, password: str | None) -> FastAPI:
+def create_app(manager: JobManager, output_root: Path, password: str | None,
+               quotes: QuoteStore | None = None) -> FastAPI:
     basic = HTTPBasic(auto_error=False)
+    quote_store = quotes or QuoteStore(output_root.parent / "quotes.json")
 
     def require_password(creds: HTTPBasicCredentials | None = Depends(basic)) -> None:
         if password is None:
@@ -30,6 +47,17 @@ def create_app(manager: JobManager, output_root: Path, password: str | None) -> 
                 detail="Password required",
                 headers={"WWW-Authenticate": 'Basic realm="book2audio"'},
             )
+
+    def load_manifest(stem: str) -> dict:
+        """book.json for one book. Refuses any stem that points outside the output folder."""
+        root = output_root.resolve()
+        path = (root / stem / "book.json").resolve()
+        if root not in path.parents or not path.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail="The text is not saved for this book. Books made before the text feature need to be made again.",
+            )
+        return json.loads(path.read_text(encoding="utf-8"))
 
     app = FastAPI(title="book2audio", dependencies=[Depends(require_password)])
 
@@ -84,6 +112,80 @@ def create_app(manager: JobManager, output_root: Path, password: str | None) -> 
                 "chapters": [_relative(c, output_root) for c in chapters],
             })
         return items
+
+    @app.get("/api/books/{stem}")
+    def book_summary(stem: str) -> dict:
+        """Title, author and chapter list (no text). The text comes from /api/books/{stem}/chapters/{n}."""
+        manifest = load_manifest(stem)
+        return {
+            "stem": stem,
+            "title": manifest["title"],
+            "author": manifest["author"],
+            "m4b": f"{stem}/{manifest['m4b']}",
+            "chapters": [
+                {"number": c["number"], "title": c["title"], "mp3": f"{stem}/{c['mp3']}"}
+                for c in manifest["chapters"]
+            ],
+        }
+
+    @app.get("/api/books/{stem}/chapters/{number}")
+    def chapter_text(stem: str, number: int) -> dict:
+        manifest = load_manifest(stem)
+        for chapter in manifest["chapters"]:
+            if chapter["number"] == number:
+                return {
+                    "stem": stem,
+                    "book_title": manifest["title"],
+                    "author": manifest["author"],
+                    "number": number,
+                    "title": chapter["title"],
+                    "mp3": f"{stem}/{chapter['mp3']}",
+                    "text": chapter["text"],
+                }
+        raise HTTPException(status_code=404, detail="No such chapter")
+
+    @app.get("/api/quotes")
+    def list_quotes(sort: str = "date") -> list[dict]:
+        if sort not in SORTS:
+            raise HTTPException(status_code=400, detail=f"Sort must be one of: {', '.join(SORTS)}")
+        return quote_store.list(sort)
+
+    @app.post("/api/quotes")
+    def add_quote(body: QuoteIn) -> dict:
+        manifest = load_manifest(body.book_stem)
+        chapter = next((c for c in manifest["chapters"] if c["number"] == body.chapter_number), None)
+        if chapter is None:
+            raise HTTPException(status_code=404, detail="No such chapter")
+        try:
+            return quote_store.add(
+                book_stem=body.book_stem,
+                book_title=manifest["title"],
+                author=manifest["author"],
+                chapter_number=body.chapter_number,
+                chapter_title=chapter["title"],
+                text=body.text,
+                position_seconds=body.position_seconds,
+                tags=body.tags,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/quotes/{quote_id}/tags")
+    def set_quote_tags(quote_id: str, body: TagsIn) -> dict:
+        try:
+            return quote_store.set_tags(quote_id, body.tags)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="No such quote") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/quotes/{quote_id}")
+    def delete_quote(quote_id: str) -> dict:
+        try:
+            quote_store.delete(quote_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="No such quote") from exc
+        return {"deleted": quote_id}
 
     @app.get("/files/{path:path}")
     def files(path: str, download: bool = False) -> FileResponse:

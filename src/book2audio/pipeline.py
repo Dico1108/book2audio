@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -143,15 +144,40 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
 
     chapter_dir = out / "chapters"
     mp3s: list[ChapterAudio] = []
+    mp3_names: list[str] = []
     for number, (chapter, audio) in enumerate(zip(book.chapters, chapters), start=1):
         # Always re-encode so an MP3 can never be older than the chapter audio it came from.
         mp3 = chapter_dir / f"{number:02d} - {_safe_title(chapter.title)}.mp3"
         wav_to_mp3(audio.wav, mp3, chapter.title, book.author, number)
         mp3s.append(ChapterAudio(title=chapter.title, wav=audio.wav))
+        mp3_names.append(mp3.name)
     log(f"Per-chapter MP3s in {chapter_dir}")
 
     m4b = out / f"{_safe_title(book.title)}.m4b"
     log("Packaging chaptered .m4b...")
     build_m4b(mp3s, m4b, work, book.title, book.author)
+    write_book_manifest(out, book, name, m4b.name, mp3_names)
     log(f"Done: {m4b}")
     return m4b
+
+
+def write_book_manifest(out: Path, book: Book, stem: str, m4b_name: str, mp3_names: list[str]) -> Path:
+    """Save title, author and chapter text next to the audio, for the web app's text and quotes."""
+    manifest = {
+        "stem": stem,
+        "title": book.title,
+        "author": book.author,
+        "m4b": m4b_name,
+        "chapters": [
+            {
+                "number": number,
+                "title": chapter.title,
+                "mp3": f"chapters/{mp3_name}",
+                "text": chapter.text,
+            }
+            for number, (chapter, mp3_name) in enumerate(zip(book.chapters, mp3_names), start=1)
+        ],
+    }
+    path = out / "book.json"
+    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
