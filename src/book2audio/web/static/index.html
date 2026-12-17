@@ -248,6 +248,7 @@
   .reader p { margin: 0 0 1em; text-wrap: pretty; }
   .reader .w { cursor: pointer; border-radius: 4px; transition: background .12s; }
   .reader .w.now { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+  .reader .w.pick { background: color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 3px; }
   .sync { display: inline-flex; align-items: center; gap: 2px; font-size: .78rem; color: var(--muted); white-space: nowrap; }
   .sync #sync-val { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
   .reader .w.q { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
@@ -426,6 +427,7 @@
         <span id="sync-val" title="Highlight timing">0.0s</span>
         <button class="icon-btn" id="sync-late" title="Highlight later" aria-label="Highlight later">&#9654;</button>
       </div>
+      <button class="icon-btn" id="read-toggle" aria-label="Play" title="Play or pause">&#9654;</button>
       <button class="icon-btn" id="clip-close" aria-label="Close reader"><svg><use href="#i-x"/></svg></button>
     </div>
     <div class="reader" id="clip-text" tabindex="0"></div>
@@ -1132,8 +1134,32 @@ function findQuoteWords(words, text) {
   }
   return null;
 }
+// Keep the passage you clipped visibly highlighted, even after the phone drops the text selection
+// (for example when you tap the tags box).
+function markPick(range) {
+  const box = $("clip-text");
+  box.querySelectorAll(".w.pick").forEach(el => el.classList.remove("pick"));
+  if (!range) return;
+  for (let i = range[0]; i <= range[1]; i++) box.querySelector(`[data-w="${i}"]`)?.classList.add("pick");
+}
+
+// Play / pause from inside the reader.
+function renderReadToggle() {
+  const b = $("read-toggle");
+  b.innerHTML = audio.paused ? "&#9654;" : "&#10074;&#10074;";
+  b.setAttribute("aria-label", audio.paused ? "Play" : "Pause");
+}
+$("read-toggle").addEventListener("click", () => {
+  if (!audio.getAttribute("src")) { toast("Choose a chapter first."); return; }
+  if (audio.paused) audio.play().catch(() => {}); else audio.pause();
+});
+audio.addEventListener("play", renderReadToggle);
+audio.addEventListener("pause", renderReadToggle);
+renderReadToggle();
+
 function closeClip() {
   $("clip").hidden = true;
+  markPick(null);
   window.getSelection().removeAllRanges();
   if (lastFocus && lastFocus.focus) lastFocus.focus();
 }
@@ -1156,6 +1182,7 @@ document.addEventListener("selectionchange", () => {
   if (!text) return; // keep the last selection while the user types tags
   selectedText = text;
   selectedRange = selectedWordRange();
+  markPick(selectedRange);
   $("clip-preview").textContent = text;
   $("clip-save").hidden = false;
   $("clip-hint").hidden = true;
@@ -1173,6 +1200,8 @@ async function saveQuote() {
     }));
     toast("Quote saved");
     selectedText = "";
+    selectedRange = null;
+    markPick(null);
     window.getSelection().removeAllRanges();
     $("clip-save").hidden = true;
     $("clip-hint").hidden = false;
