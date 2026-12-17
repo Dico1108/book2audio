@@ -246,6 +246,8 @@
   .reader p { margin: 0 0 1em; text-wrap: pretty; }
   .reader .w { cursor: pointer; border-radius: 4px; transition: background .12s; }
   .reader .w.now { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+  .sync { display: inline-flex; align-items: center; gap: 2px; font-size: .78rem; color: var(--muted); white-space: nowrap; }
+  .sync #sync-val { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
   .reader .w.q { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
   .reader ::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
   .reader-foot { border-top: 1px solid var(--line); padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -417,6 +419,11 @@
       <div class="t"><div id="clip-title"></div><div id="clip-book"></div></div>
       <button class="icon-btn" id="font-down" aria-label="Smaller text" style="font-weight:700">A-</button>
       <button class="icon-btn" id="font-up" aria-label="Larger text" style="font-weight:700;font-size:1.1rem">A+</button>
+      <div class="sync" role="group" aria-label="Highlight timing">
+        <button class="icon-btn" id="sync-early" title="Highlight earlier" aria-label="Highlight earlier">&#9664;</button>
+        <span id="sync-val" title="Highlight timing">0.0s</span>
+        <button class="icon-btn" id="sync-late" title="Highlight later" aria-label="Highlight later">&#9654;</button>
+      </div>
       <button class="icon-btn" id="clip-close" aria-label="Close reader"><svg><use href="#i-x"/></svg></button>
     </div>
     <div class="reader" id="clip-text" tabindex="0"></div>
@@ -1013,12 +1020,27 @@ async function openClip(focus = null) {
   }
 }
 
-// Highlight the word being spoken. Called on every playback time update.
-function followReader(t) {
+// How far the highlight is shifted, in seconds. Word times come from the voice model's estimates,
+// so a book can need a nudge. Positive = highlight later.
+const readDelay = () => store.get("readDelay", 0);
+function renderSync() { $("sync-val").textContent = (readDelay() >= 0 ? "+" : "") + readDelay().toFixed(1) + "s"; }
+function nudgeSync(step) {
+  const next = Math.max(-2, Math.min(2, +(readDelay() + step).toFixed(2)));
+  store.set("readDelay", next);
+  renderSync();
+  followReader(audio.currentTime);
+}
+$("sync-late").addEventListener("click", () => nudgeSync(0.1));
+$("sync-early").addEventListener("click", () => nudgeSync(-0.1));
+renderSync();
+
+// Highlight the word being spoken. Runs every screen refresh while audio plays, and on each time update.
+function followReader(now) {
   if ($("clip").hidden) return;
   if (readShown.number !== P.index + 1) { if (!readShown.loading) openClip(); return; }
   const tm = readShown.timings;
   if (!tm.length) return;
+  const t = now - readDelay();
   let lo = 0, hi = tm.length - 1, found = -1;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
@@ -1035,6 +1057,11 @@ function followReader(t) {
   if (readShown.follow && window.getSelection().isCollapsed) el.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 audio.addEventListener("timeupdate", () => followReader(audio.currentTime));
+// timeupdate fires only about four times a second, so also follow on every screen refresh while playing.
+let readFrame = 0;
+function readFrameLoop() { followReader(audio.currentTime); readFrame = requestAnimationFrame(readFrameLoop); }
+audio.addEventListener("play", () => { cancelAnimationFrame(readFrame); readFrameLoop(); });
+audio.addEventListener("pause", () => { cancelAnimationFrame(readFrame); followReader(audio.currentTime); });
 
 // Tap a word to play from it. (A selection for a quote does not count as a tap.)
 $("clip-text").addEventListener("click", (e) => {
