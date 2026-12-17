@@ -135,6 +135,17 @@
   .drop svg { width: 34px; height: 34px; color: var(--ink); }
   .drop strong { font-size: 1.05rem; }
   .drop small { color: var(--muted); }
+  .voice-pick { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px 14px; margin: 16px 0 0; }
+  .voice-pick legend { padding: 0 6px; font-weight: 600; }
+  .voice-help { color: var(--muted); font-size: .9rem; margin: 2px 0 8px; }
+  .voice-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+  .voice-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+  .voice-row.chosen { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+  .voice-row label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .voice-row label span small { color: var(--muted); display: block; font-size: .8rem; }
+  .voice-row input[type=radio] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+  .voice-play { min-width: 40px; min-height: 40px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .voice-play[disabled] { opacity: .4; cursor: default; }
   .picked { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-top: 12px; }
   .picked .name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .picked .size { color: var(--muted); font-size: .85rem; }
@@ -299,6 +310,12 @@
           <span class="size" id="picked-size"></span>
           <button type="button" class="icon-btn" id="picked-clear" aria-label="Remove file"><svg><use href="#i-x"/></svg></button>
         </div>
+        <fieldset class="voice-pick" id="voice-pick">
+          <legend>Voice</legend>
+          <p class="voice-help">Press ▶ to hear a voice, then choose the one to read this book.</p>
+          <div id="voice-list" class="voice-list" role="radiogroup" aria-label="Voice"><p class="empty">Loading voices…</p></div>
+          <audio id="sample-audio" preload="none"></audio>
+        </fieldset>
         <div class="options">
           <label class="switch"><input type="checkbox" id="no-claude">
             <span>Skip Claude cleanup<small>Free and fast. Uses basic cleanup, so headers, page numbers and footnotes may be read aloud.</small></span>
@@ -464,7 +481,7 @@ function go(name) {
   document.querySelectorAll("[data-view]").forEach(b => b.dataset.view === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   if (name === "quotes") refreshQuotes();
   if (name === "library") { closeDetail(); refreshLibrary(); }
-  if (name === "convert") refreshJobs();
+  if (name === "convert") { refreshJobs(); if (!voiceList.length) loadVoices(); }
   history.replaceState(null, "", "#" + name);
   window.scrollTo(0, 0);
 }
@@ -682,6 +699,60 @@ document.addEventListener("click", (e) => {
   } else if (t.dataset.viewGo) go(t.dataset.viewGo);
 });
 
+/* ---------- Voices ---------- */
+let voiceList = [];
+const sampleAudio = $("sample-audio");
+let playingVoice = null;
+
+function chosenVoice() {
+  const checked = document.querySelector("input[name=voice]:checked");
+  return checked ? checked.value : "af_heart";
+}
+
+function renderVoices() {
+  const current = chosenVoice();
+  $("voice-list").innerHTML = voiceList.map(v => `
+    <div class="voice-row ${v.name === current ? "chosen" : ""}">
+      <label>
+        <input type="radio" name="voice" value="${esc(v.name)}" ${v.name === current ? "checked" : ""}>
+        <span>${esc(v.label)}<small>${esc(v.accent)} · ${esc(v.gender)}</small></span>
+      </label>
+      <button type="button" class="voice-play" data-sample="${esc(v.name)}" aria-label="Play ${esc(v.label)} sample"
+        ${v.sample ? "" : "disabled title=\"No sample yet\""}>${playingVoice === v.name && !sampleAudio.paused ? "❚❚" : "▶"}</button>
+    </div>`).join("");
+}
+
+async function loadVoices() {
+  try {
+    voiceList = await api("/api/voices");
+    renderVoices();
+  } catch (e) {
+    $("voice-list").innerHTML = `<p class="empty">Could not load voices: ${esc(e.message)}</p>`;
+  }
+}
+
+$("voice-list").addEventListener("change", (e) => {
+  if (e.target.name === "voice") renderVoices();
+});
+
+$("voice-list").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-sample]");
+  if (!btn || btn.disabled) return;
+  const voice = voiceList.find(v => v.name === btn.dataset.sample);
+  if (!voice || !voice.sample) return;
+  if (playingVoice === voice.name && !sampleAudio.paused) {
+    sampleAudio.pause();
+  } else {
+    playingVoice = voice.name;
+    sampleAudio.src = fileUrl(voice.sample);
+    sampleAudio.play().catch(() => {});
+  }
+  renderVoices();
+});
+
+sampleAudio.addEventListener("ended", () => { playingVoice = null; renderVoices(); });
+sampleAudio.addEventListener("pause", () => renderVoices());
+
 /* ---------- Convert ---------- */
 let pickedFile = null;
 function pick(file) {
@@ -714,7 +785,8 @@ $("upload-form").addEventListener("submit", async (e) => {
   msg.className = "form-msg";
   msg.textContent = `Uploading ${pickedFile.name}…`;
   try {
-    await api("/api/jobs?no_claude=" + $("no-claude").checked, { method: "POST", body: form });
+    const voice = chosenVoice();
+    await api("/api/jobs?no_claude=" + $("no-claude").checked + "&voice=" + encodeURIComponent(voice), { method: "POST", body: form });
     msg.textContent = "Uploaded. Progress shows below.";
     clearPick();
     refreshJobs();

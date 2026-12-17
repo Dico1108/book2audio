@@ -12,6 +12,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
 from ..quotes import SORTS, QuoteStore
+from ..voices import VOICES, sample_path, sample_url
 from .jobs import JobManager
 
 STATIC = Path(__file__).parent / "static"
@@ -65,11 +66,25 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
     def index() -> FileResponse:
         return FileResponse(STATIC / "index.html")
 
+    @app.get("/api/voices")
+    def voices() -> list[dict]:
+        return [
+            {
+                "name": v.name,
+                "label": v.label,
+                "accent": v.accent,
+                "gender": v.gender,
+                "sample": sample_url(v.name) if sample_path(output_root, v.name).is_file() else None,
+            }
+            for v in VOICES
+        ]
+
     @app.post("/api/jobs")
-    async def upload(file: UploadFile = File(...), no_claude: bool = False) -> dict:
+    async def upload(file: UploadFile = File(...), no_claude: bool = False,
+                     voice: str | None = None) -> dict:
         data = await file.read()
         try:
-            job = manager.submit(file.filename or "book", data, no_claude=no_claude)
+            job = manager.submit(file.filename or "book", data, no_claude=no_claude, voice=voice)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return job.to_dict()
