@@ -3,8 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1d3557" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0f141b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" id="theme-meta" content="#0f141b">
 <title>book2audio</title>
 <style>
   :root {
@@ -154,6 +153,14 @@
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
   .seg button { border: 0; background: transparent; color: var(--ink); padding: 8px 14px; min-height: 40px; cursor: pointer; font: inherit; }
   .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+  .swatch { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 14px 6px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); }
+  .swatch span { width: 24px; height: 24px; border-radius: 50%; background: var(--sw); border: 3px solid var(--sw-ink); }
+  .swatch[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .accent-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .accent-row input[type="color"] { width: 48px; height: 42px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 3px; cursor: pointer; }
+  .look-preview { padding: 18px; margin-top: 8px; }
+  .look-hi { background: color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 3px; padding: 0 3px; }
   .voice-sort { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--muted); }
   .voice-sort select { font: inherit; min-height: 40px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 4px 8px; }
   .picked { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-top: 12px; }
@@ -269,6 +276,7 @@
   <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6.5A2.5 2.5 0 0 0 4 21.5v-2Z"/><path d="M8 7h8"/></symbol>
   <symbol id="i-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.6 1.6-1.6H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3Zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"/></symbol>
   <symbol id="i-quote" viewBox="0 0 24 24" fill="currentColor"><path d="M9.5 6C6.5 6.6 4 9.3 4 13v5h6v-6H7c0-2 1.2-3.3 3-3.8L9.5 6Zm9 0c-3 .6-5.5 3.3-5.5 7v5h6v-6h-3c0-2 1.2-3.3 3-3.8L18.5 6Z"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></symbol>
@@ -289,6 +297,7 @@
     <button class="nav-btn" data-view="library"><svg aria-hidden="true"><use href="#i-book"/></svg>Library</button>
     <button class="nav-btn" data-view="convert"><svg aria-hidden="true"><use href="#i-upload"/></svg>Convert<span class="count" data-job-count hidden></span></button>
     <button class="nav-btn" data-view="quotes"><svg aria-hidden="true"><use href="#i-quote"/></svg>Quotes<span class="count" data-quote-count hidden></span></button>
+    <button class="nav-btn" data-view="look"><svg aria-hidden="true"><use href="#i-palette"/></svg>Appearance</button>
     <div class="foot">Books become audiobooks on this computer.</div>
   </nav>
 
@@ -307,6 +316,36 @@
         <div id="library" class="grid"></div>
       </div>
       <div id="lib-detail" hidden></div>
+    </section>
+
+    <!-- Appearance -->
+    <section id="view-look" aria-labelledby="look-h" hidden>
+      <h1 id="look-h">Appearance</h1>
+      <p class="lede">Pick light or dark, a colour family, and a colour. Saved on this device.</p>
+      <h2>Mode</h2>
+      <div class="seg" role="group" aria-label="Mode">
+        <button data-mode="system" aria-pressed="false">System</button>
+        <button data-mode="light" aria-pressed="false">Light</button>
+        <button data-mode="dark" aria-pressed="false">Dark</button>
+      </div>
+      <h2>Colour family</h2>
+      <div class="seg" role="group" aria-label="Colour family">
+        <button data-family="cool" aria-pressed="false">Cool</button>
+        <button data-family="warm" aria-pressed="false">Warm</button>
+      </div>
+      <h2>Colour</h2>
+      <div id="swatches" class="swatches"></div>
+      <h2>Custom accent</h2>
+      <div class="accent-row">
+        <label>Any colour <input type="color" id="accent-pick" value="#2f7fc1"></label>
+        <button class="btn ghost sm" id="accent-reset" hidden>Use the colour above</button>
+      </div>
+      <h2>Preview</h2>
+      <div class="card look-preview">
+        <strong>A passage from the book</strong>
+        <p>This is how text, buttons and highlights look. <span class="look-hi">Highlighted words</span> show what is being read.</p>
+        <button class="btn">Primary button</button>
+      </div>
     </section>
 
     <!-- Convert -->
@@ -382,6 +421,7 @@
   <button class="nav-btn" data-view="library"><svg aria-hidden="true"><use href="#i-book"/></svg>Library</button>
   <button class="nav-btn" data-view="convert"><svg aria-hidden="true"><use href="#i-upload"/></svg>Convert<span class="count" data-job-count hidden></span></button>
   <button class="nav-btn" data-view="quotes"><svg aria-hidden="true"><use href="#i-quote"/></svg>Quotes</button>
+  <button class="nav-btn" data-view="look"><svg aria-hidden="true"><use href="#i-palette"/></svg>Look</button>
 </nav>
 
 <!-- Persistent player -->
@@ -509,11 +549,92 @@ async function bookMeta(stem) {
   return meta[stem];
 }
 
+/* ---------- Appearance ---------- */
+// Each family has a light and a dark background set, and each colour has an ink and an accent for both modes.
+const FAMILIES = {
+  cool: {
+    light: { bg: "#f3f5f8", surface: "#ffffff", line: "#dde2ea", text: "#17202c", muted: "#5b6778", danger: "#b3261e", onInk: "#ffffff" },
+    dark: { bg: "#0f141b", surface: "#171e28", line: "#273242", text: "#e6ebf2", muted: "#93a0b3", danger: "#f2827a", onInk: "#0f141b" },
+    swatches: [
+      { id: "ocean", name: "Ocean", light: { ink: "#1d3557", inkSoft: "#2c4a72", accent: "#2f7fc1" }, dark: { ink: "#8fb3e3", inkSoft: "#a9c5ec", accent: "#6aa8e6" } },
+      { id: "teal", name: "Teal", light: { ink: "#0f4c4c", inkSoft: "#17625f", accent: "#1fa39a" }, dark: { ink: "#7fd3cb", inkSoft: "#9fe0da", accent: "#4cc7bd" } },
+      { id: "indigo", name: "Indigo", light: { ink: "#2b2d6e", inkSoft: "#3a3d88", accent: "#6c6fd6" }, dark: { ink: "#a9abf0", inkSoft: "#c0c2f5", accent: "#8d90ea" } },
+      { id: "slate", name: "Slate", light: { ink: "#334155", inkSoft: "#475569", accent: "#64748b" }, dark: { ink: "#cbd5e1", inkSoft: "#e2e8f0", accent: "#94a3b8" } },
+    ],
+  },
+  warm: {
+    light: { bg: "#faf5ee", surface: "#fffdf9", line: "#e7dccb", text: "#2a2118", muted: "#6f6252", danger: "#b3261e", onInk: "#ffffff" },
+    dark: { bg: "#15110c", surface: "#1f1913", line: "#352d22", text: "#f1e7d8", muted: "#a69780", danger: "#f2827a", onInk: "#15110c" },
+    swatches: [
+      { id: "amber", name: "Amber", light: { ink: "#7a4a12", inkSoft: "#8f5c1c", accent: "#e0a526" }, dark: { ink: "#f0c46b", inkSoft: "#f5d48f", accent: "#e0a526" } },
+      { id: "terracotta", name: "Terracotta", light: { ink: "#7c3420", inkSoft: "#943f2a", accent: "#d0643f" }, dark: { ink: "#f2a58c", inkSoft: "#f6b9a5", accent: "#e0826a" } },
+      { id: "rose", name: "Rose", light: { ink: "#7a2648", inkSoft: "#93305a", accent: "#d1557f" }, dark: { ink: "#f2a3c1", inkSoft: "#f5b8cf", accent: "#e47aa0" } },
+      { id: "sunset", name: "Sunset", light: { ink: "#8a3b12", inkSoft: "#9e4a1a", accent: "#f08a3e" }, dark: { ink: "#f7b98a", inkSoft: "#f9c9a4", accent: "#f3a06a" } },
+    ],
+  },
+};
+const FAMILY_LABEL = { cool: "Cool", warm: "Warm" };
+const DEFAULT_THEME = { family: "cool", swatch: "ocean", mode: "system", accent: null };
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+const currentTheme = () => ({ ...DEFAULT_THEME, ...store.get("theme", {}) });
+const isDark = (t) => t.mode === "dark" || (t.mode === "system" && darkQuery.matches);
+function selectedSwatch(t, fam) { return fam.swatches.find(s => s.id === t.swatch) || fam.swatches[0]; }
+
+function applyTheme() {
+  const t = currentTheme();
+  const dark = isDark(t);
+  const fam = FAMILIES[t.family] || FAMILIES.cool;
+  const sw = selectedSwatch(t, fam);
+  const p = dark ? sw.dark : sw.light;
+  const n = dark ? fam.dark : fam.light;
+  const vars = {
+    "--ink": p.ink, "--ink-soft": p.inkSoft, "--accent": t.accent || p.accent,
+    "--bg": n.bg, "--surface": n.surface, "--line": n.line, "--text": n.text,
+    "--muted": n.muted, "--danger": n.danger, "--on-ink": n.onInk,
+  };
+  for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);
+  document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  document.getElementById("theme-meta")?.setAttribute("content", n.bg);
+  renderLook();
+}
+function setTheme(patch) {
+  store.set("theme", { ...currentTheme(), ...patch });
+  applyTheme();
+}
+darkQuery.addEventListener("change", () => { if (currentTheme().mode === "system") applyTheme(); });
+
+function renderLook() {
+  if (!$("view-look")) return;
+  const t = currentTheme();
+  const dark = isDark(t);
+  const fam = FAMILIES[t.family] || FAMILIES.cool;
+  document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === t.mode)));
+  document.querySelectorAll("[data-family]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.family === t.family)));
+  $("swatches").innerHTML = fam.swatches.map(s => {
+    const p = dark ? s.dark : s.light;
+    return `<button class="swatch" data-swatch="${s.id}" aria-pressed="${t.swatch === s.id}" title="${esc(s.name)}" style="--sw:${p.accent};--sw-ink:${p.ink}"><span></span>${esc(s.name)}</button>`;
+  }).join("");
+  const shown = selectedSwatch(t, fam);
+  $("accent-pick").value = t.accent || (dark ? shown.dark : shown.light).accent;
+  $("accent-reset").hidden = !t.accent;
+}
+
+$("view-look").addEventListener("click", (e) => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  if (t.dataset.mode) setTheme({ mode: t.dataset.mode });
+  else if (t.dataset.family) setTheme({ family: t.dataset.family, swatch: FAMILIES[t.dataset.family].swatches[0].id, accent: null });
+  else if (t.dataset.swatch) setTheme({ swatch: t.dataset.swatch, accent: null });
+  else if (t.id === "accent-reset") setTheme({ accent: null });
+});
+$("accent-pick").addEventListener("input", (e) => setTheme({ accent: e.target.value }));
+
 /* ---------- Navigation ---------- */
 let view = "library";
 function go(name) {
   view = name;
-  for (const v of ["library", "convert", "quotes"]) $("view-" + v).hidden = v !== name;
+  for (const v of ["library", "convert", "quotes", "look"]) $("view-" + v).hidden = v !== name;
+  if (name === "look") renderLook();
   document.querySelectorAll("[data-view]").forEach(b => b.dataset.view === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   if (name === "quotes") refreshQuotes();
   if (name === "library") { closeDetail(); refreshLibrary(); }
@@ -1315,7 +1436,8 @@ $("quote-list").addEventListener("keydown", async (e) => {
 
 /* ---------- Boot ---------- */
 const initial = (location.hash || "").slice(1);
-go(["library", "convert", "quotes"].includes(initial) ? initial : "library");
+applyTheme();
+go(["library", "convert", "quotes", "look"].includes(initial) ? initial : "library");
 syncProgress();
 setInterval(syncProgress, 30000);
 refreshJobs();
