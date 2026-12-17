@@ -45,7 +45,8 @@ class QuoteStore:
 
     def add(self, *, book_stem: str, book_title: str, author: str, chapter_number: int,
             chapter_title: str, text: str, position_seconds: float | None,
-            tags: list[str] | None = None) -> dict:
+            tags: list[str] | None = None, word_start: int | None = None,
+            word_end: int | None = None) -> dict:
         text = text.strip()
         if not text:
             raise ValueError("The quote is empty.")
@@ -60,6 +61,8 @@ class QuoteStore:
             "chapter_title": chapter_title,
             "text": text,
             "position_seconds": position_seconds,
+            "word_start": word_start,
+            "word_end": word_end,
             "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "tags": self.clean_tags(tags or []),
         }

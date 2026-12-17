@@ -18,7 +18,8 @@ from .detect import InputKind, detect
 from .models import Book
 from .package import ChapterAudio, build_m4b, check_ffmpeg, wav_to_mp3
 from .pronunciations import apply_pronunciations, load_pronunciations
-from .tts import TTSEngine
+from .timings import align_words
+from .tts import SpokenWord, TTSEngine
 
 
 @dataclass
@@ -93,33 +94,49 @@ def extract_book(input_path: Path, kind: InputKind, opts: RunOptions, work: Path
     return Book(title=title, author=author, chapters=split_chapters(cleaned, title))
 
 
-def synthesize_chapters(book: Book, engine: TTSEngine, voice: str, wav_dir: Path,
-                        rules, log: Callable[[str], None]) -> list[ChapterAudio]:
-    """Generate one WAV per chapter. Chapters with an existing WAV are skipped (resume).
+def _read_words(path: Path) -> list[SpokenWord]:
+    return [SpokenWord(text, start, end) for text, start, end in json.loads(path.read_text(encoding="utf-8"))]
 
-    The WAV name includes a hash of the spoken text and voice, so if the chapter text or the
-    pronunciations change, the chapter is regenerated instead of reusing stale audio.
+
+def synthesize_chapters(book: Book, engine: TTSEngine, voice: str, wav_dir: Path,
+                        rules, log: Callable[[str], None]) -> tuple[list[ChapterAudio], list[list[SpokenWord]]]:
+    """Generate one WAV per chapter, plus the time each spoken word starts and ends.
+
+    Chapters with an existing WAV and word timings are skipped (resume). The file names include a
+    hash of the spoken text and voice, so if the chapter text or the pronunciations change, the
+    chapter is regenerated instead of reusing stale audio.
     """
     wav_dir.mkdir(parents=True, exist_ok=True)
     result: list[ChapterAudio] = []
+    all_words: list[list[SpokenWord]] = []
     total = len(book.chapters)
     for number, chapter in enumerate(book.chapters, start=1):
         spoken = apply_pronunciations(f"{chapter.title}.\n\n{chapter.text}", rules)
         digest = hashlib.sha256(f"{voice}\n{spoken}".encode("utf-8")).hexdigest()[:12]
         wav = wav_dir / f"{number:03d}_{digest}.wav"
+        words_file = wav.with_suffix(".words.json")
         label = f"[{number}/{total}] {chapter.title}"
-        if wav.exists() and wav.stat().st_size > 0:
+        if wav.exists() and wav.stat().st_size > 0 and words_file.exists():
             log(f"{label}: already done, skipping")
+            words = _read_words(words_file)
         else:
             log(f"{label}: generating audio...")
-            audio = engine.synthesize(spoken, voice)
+            if hasattr(engine, "synthesize_timed"):
+                audio, words = engine.synthesize_timed(spoken, voice)
+            else:
+                audio, words = engine.synthesize(spoken, voice), []
             if audio.size == 0:
                 raise RuntimeError(f"TTS produced no audio for chapter: {chapter.title}")
             tmp = wav.with_name(wav.name + ".part")
             sf.write(str(tmp), np.asarray(audio, dtype=np.float32), engine.sample_rate, format="WAV", subtype="PCM_16")
             tmp.replace(wav)  # atomic: a crash never leaves a half-written chapter behind
+            words_tmp = words_file.with_name(words_file.name + ".part")
+            words_tmp.write_text(json.dumps([[w.text, round(w.start, 3), round(w.end, 3)] for w in words]),
+                                 encoding="utf-8")
+            words_tmp.replace(words_file)
         result.append(ChapterAudio(title=chapter.title, wav=wav))
-    return result
+        all_words.append(words)
+    return result, all_words
 
 
 def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
@@ -140,7 +157,8 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
     if rules:
         log(f"Using {len(rules)} pronunciation rule(s) from {opts.pronunciations}")
 
-    chapters = synthesize_chapters(book, engine, opts.voice, work / "wav", rules, log)
+    chapters, spoken_words = synthesize_chapters(book, engine, opts.voice, work / "wav", rules, log)
+    page_timings = [align_words(c.text.split(), words) for c, words in zip(book.chapters, spoken_words)]
 
     chapter_dir = out / "chapters"
     mp3s: list[ChapterAudio] = []
@@ -156,13 +174,14 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
     m4b = out / f"{_safe_title(book.title)}.m4b"
     log("Packaging chaptered .m4b...")
     build_m4b(mp3s, m4b, work, book.title, book.author)
-    write_book_manifest(out, book, name, m4b.name, mp3_names)
+    write_book_manifest(out, book, name, m4b.name, mp3_names, page_timings)
     log(f"Done: {m4b}")
     return m4b
 
 
-def write_book_manifest(out: Path, book: Book, stem: str, m4b_name: str, mp3_names: list[str]) -> Path:
-    """Save title, author and chapter text next to the audio, for the web app's text and quotes."""
+def write_book_manifest(out: Path, book: Book, stem: str, m4b_name: str, mp3_names: list[str],
+                        timings: list[list[tuple[float, float]]] | None = None) -> Path:
+    """Save title, author, chapter text and word timings next to the audio, for the web app."""
     manifest = {
         "stem": stem,
         "title": book.title,
@@ -174,6 +193,9 @@ def write_book_manifest(out: Path, book: Book, stem: str, m4b_name: str, mp3_nam
                 "title": chapter.title,
                 "mp3": f"chapters/{mp3_name}",
                 "text": chapter.text,
+                # words[i] is the i-th word of the text (split on whitespace); timings[i] is [start, end].
+                "words": chapter.text.split(),
+                "timings": [[round(s, 3), round(e, 3)] for s, e in (timings[number - 1] if timings else [])],
             }
             for number, (chapter, mp3_name) in enumerate(zip(book.chapters, mp3_names), start=1)
         ],

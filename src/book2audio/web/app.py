@@ -25,6 +25,8 @@ class QuoteIn(BaseModel):
     text: str
     position_seconds: float | None = None
     tags: list[str] = Field(default_factory=list)
+    word_start: int | None = Field(default=None, ge=0)  # index into the chapter's words
+    word_end: int | None = Field(default=None, ge=0)    # inclusive
 
 
 class TagsIn(BaseModel):
@@ -156,6 +158,7 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
         manifest = load_manifest(stem)
         for chapter in manifest["chapters"]:
             if chapter["number"] == number:
+                words = chapter.get("words") or chapter["text"].split()
                 return {
                     "stem": stem,
                     "book_title": manifest["title"],
@@ -164,6 +167,8 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
                     "title": chapter["title"],
                     "mp3": f"{stem}/{chapter['mp3']}",
                     "text": chapter["text"],
+                    "words": words,
+                    "timings": chapter.get("timings", []),  # empty for books made before read-along
                 }
         raise HTTPException(status_code=404, detail="No such chapter")
 
@@ -203,6 +208,8 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
                 text=body.text,
                 position_seconds=body.position_seconds,
                 tags=body.tags,
+                word_start=body.word_start,
+                word_end=body.word_end,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
