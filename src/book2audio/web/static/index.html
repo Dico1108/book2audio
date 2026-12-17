@@ -1022,11 +1022,13 @@ async function openClip(focus = null) {
 
 // How far the highlight is shifted, in seconds. Word times come from the voice model's estimates,
 // so a book can need a nudge. Positive = highlight later.
-const readDelay = () => store.get("readDelay", 0);
+// Measured: the highlight ran about half a second late, so the default moves it half a second earlier.
+const READ_OFFSET_DEFAULT = -0.5;
+const readDelay = () => store.get("readOffset", READ_OFFSET_DEFAULT);
 function renderSync() { $("sync-val").textContent = (readDelay() >= 0 ? "+" : "") + readDelay().toFixed(1) + "s"; }
 function nudgeSync(step) {
   const next = Math.max(-2, Math.min(2, +(readDelay() + step).toFixed(2)));
-  store.set("readDelay", next);
+  store.set("readOffset", next);
   renderSync();
   followReader(audio.currentTime);
 }
