@@ -146,6 +146,12 @@
   .voice-row input[type=radio] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
   .voice-play { min-width: 40px; min-height: 40px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
   .voice-play[disabled] { opacity: .4; cursor: default; }
+  .voice-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin: 4px 0 10px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .seg button { border: 0; background: transparent; color: var(--ink); padding: 8px 14px; min-height: 40px; cursor: pointer; font: inherit; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .voice-sort { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--muted); }
+  .voice-sort select { font: inherit; min-height: 40px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 4px 8px; }
   .picked { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-top: 12px; }
   .picked .name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .picked .size { color: var(--muted); font-size: .85rem; }
@@ -313,6 +319,20 @@
         <fieldset class="voice-pick" id="voice-pick">
           <legend>Voice</legend>
           <p class="voice-help">Press ▶ to hear a voice, then choose the one to read this book.</p>
+          <div class="voice-tools">
+            <div class="seg" role="group" aria-label="Show voices">
+              <button type="button" data-gender="all" aria-pressed="true">All</button>
+              <button type="button" data-gender="Female" aria-pressed="false">Female</button>
+              <button type="button" data-gender="Male" aria-pressed="false">Male</button>
+            </div>
+            <label class="voice-sort">Sort
+              <select id="voice-sort">
+                <option value="accent">Accent, then name</option>
+                <option value="name">Name A–Z</option>
+                <option value="gender">Gender, then name</option>
+              </select>
+            </label>
+          </div>
           <div id="voice-list" class="voice-list" role="radiogroup" aria-label="Voice"><p class="empty">Loading voices…</p></div>
           <audio id="sample-audio" preload="none"></audio>
         </fieldset>
@@ -709,9 +729,22 @@ function chosenVoice() {
   return checked ? checked.value : "af_heart";
 }
 
+let voiceGender = "all";
+
+function sortedVoices() {
+  const mode = $("voice-sort").value;
+  const byName = (a, b) => a.label.localeCompare(b.label);
+  const shown = voiceList.filter(v => voiceGender === "all" || v.gender === voiceGender);
+  if (mode === "name") return shown.sort(byName);
+  if (mode === "gender") return shown.sort((a, b) => a.gender.localeCompare(b.gender) || byName(a, b));
+  return shown.sort((a, b) => a.accent.localeCompare(b.accent) || byName(a, b));
+}
+
 function renderVoices() {
   const current = chosenVoice();
-  $("voice-list").innerHTML = voiceList.map(v => `
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.gender === voiceGender)));
+  const list = sortedVoices();
+  $("voice-list").innerHTML = list.length ? list.map(v => `
     <div class="voice-row ${v.name === current ? "chosen" : ""}">
       <label>
         <input type="radio" name="voice" value="${esc(v.name)}" ${v.name === current ? "checked" : ""}>
@@ -719,8 +752,16 @@ function renderVoices() {
       </label>
       <button type="button" class="voice-play" data-sample="${esc(v.name)}" aria-label="Play ${esc(v.label)} sample"
         ${v.sample ? "" : "disabled title=\"No sample yet\""}>${playingVoice === v.name && !sampleAudio.paused ? "❚❚" : "▶"}</button>
-    </div>`).join("");
+    </div>`).join("") : `<p class="empty">No voices for this filter.</p>`;
 }
+
+document.querySelector(".voice-tools").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-gender]");
+  if (!btn) return;
+  voiceGender = btn.dataset.gender;
+  renderVoices();
+});
+$("voice-sort").addEventListener("change", renderVoices);
 
 async function loadVoices() {
   try {
