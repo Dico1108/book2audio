@@ -532,7 +532,8 @@ async function loadChapter(stem, paths, index, { seek = null, autoplay = true } 
   setPlayerVisible();
   if (seek != null) audio.addEventListener("loadedmetadata", () => { audio.currentTime = Math.min(seek, audio.duration || seek); }, { once: true });
   if (autoplay) audio.play().catch(() => {});
-  saveProgress();
+  // When resuming at a saved spot, do not overwrite it with 0 before the seek has happened.
+  if (seek == null) saveProgress();
   if ("mediaSession" in navigator) {
     navigator.mediaSession.metadata = new MediaMetadata({ title: chapterName(paths[index]), artist: m.author, album: m.title });
   }
@@ -541,9 +542,30 @@ async function loadChapter(stem, paths, index, { seek = null, autoplay = true } 
 function saveProgress() {
   if (!P.stem) return;
   const progress = store.get("progress", {});
-  progress[P.stem] = { index: P.index, time: audio.currentTime || 0, paths: P.paths, at: Date.now(), dur: audio.duration || 0 };
+  const entry = { index: P.index, time: audio.currentTime || 0, paths: P.paths, at: Date.now(), dur: audio.duration || 0 };
+  progress[P.stem] = entry;
   store.set("progress", progress);
   store.set("last", P.stem);
+  // Also keep it on the server, so the other device picks up the same place.
+  fetch(`/api/progress/${encodeURIComponent(P.stem)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ index: entry.index, time: entry.time, duration: entry.dur }),
+  }).catch(() => {});
+}
+
+async function syncProgress() {
+  try {
+    const server = await api("/api/progress");
+    const local = store.get("progress", {});
+    for (const [stem, entry] of Object.entries(server)) {
+      if (!local[stem] || entry.at > local[stem].at) {
+        local[stem] = { index: entry.index, time: entry.time, dur: entry.duration, at: entry.at, paths: local[stem]?.paths };
+      }
+    }
+    store.set("progress", local);
+  } catch (e) { /* offline or server down: keep what this device has */ }
+  renderResume();
 }
 function updatePlayIcon() {
   const playing = !audio.paused;
@@ -637,24 +659,34 @@ async function refreshLibrary() {
   if (openStem) renderDetail(openStem);
 }
 
+// Books you have started and not finished, most recent first. Each one resumes where you left off.
 function renderResume() {
-  const last = store.get("last", null);
-  const pr = last && store.get("progress", {})[last];
-  const item = last && libraryItems.find(i => i.name === last);
-  if (!pr || !item) { $("resume-slot").innerHTML = ""; return; }
-  const m = meta[last];
-  const total = item.chapters.length;
-  const pct = Math.min(100, ((pr.index + (pr.dur ? pr.time / pr.dur : 0)) / total) * 100);
-  $("resume-slot").innerHTML = `<div class="card resume">
-    ${cover(m.title, m.author)}
-    <div class="resume-body">
-      <div class="eyebrow">Continue listening</div>
-      <div class="resume-title">${esc(m.title)}</div>
-      <div class="resume-sub">${esc(chapterName(item.chapters[pr.index] || ""))} · ${fmt(pr.time)} in</div>
-      <div class="bar" role="progressbar" aria-label="Book progress" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>
-    </div>
-    <button class="btn" data-resume="${esc(last)}"><svg aria-hidden="true"><use href="#i-play"/></svg>Resume</button>
-  </div>`;
+  const progress = store.get("progress", {});
+  const started = Object.entries(progress)
+    .map(([stem, pr]) => ({ stem, pr, item: libraryItems.find(i => i.name === stem) }))
+    .filter(({ pr, item }) => {
+      if (!item || !pr) return false;
+      const lastChapter = pr.index >= item.chapters.length - 1;
+      const finished = lastChapter && pr.dur && pr.time >= pr.dur - 10;
+      return !finished && (pr.time > 5 || pr.index > 0);
+    })
+    .sort((a, b) => (b.pr.at || 0) - (a.pr.at || 0))
+    .slice(0, 6);
+  if (!started.length) { $("resume-slot").innerHTML = ""; return; }
+  $("resume-slot").innerHTML = `<h2 class="continue-h">Continue listening</h2>` + started.map(({ stem, pr, item }) => {
+    const m = meta[stem];
+    const total = item.chapters.length;
+    const pct = Math.min(100, ((pr.index + (pr.dur ? pr.time / pr.dur : 0)) / total) * 100);
+    return `<div class="card resume">
+      ${cover(m.title, m.author)}
+      <div class="resume-body">
+        <div class="resume-title">${esc(m.title)}</div>
+        <div class="resume-sub">${esc(chapterName(item.chapters[pr.index] || ""))} · ${fmt(pr.time)} in</div>
+        <div class="bar" role="progressbar" aria-label="Book progress" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>
+      </div>
+      <button class="btn" data-resume="${esc(stem)}"><svg aria-hidden="true"><use href="#i-play"/></svg>Resume</button>
+    </div>`;
+  }).join("");
 }
 
 function renderDetail(stem) {
@@ -1065,6 +1097,8 @@ $("quote-list").addEventListener("keydown", async (e) => {
 /* ---------- Boot ---------- */
 const initial = (location.hash || "").slice(1);
 go(["library", "convert", "quotes"].includes(initial) ? initial : "library");
+syncProgress();
+setInterval(syncProgress, 30000);
 refreshJobs();
 refreshQuoteCount();
 setInterval(refreshJobs, 3000);

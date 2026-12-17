@@ -25,6 +25,8 @@ input/
 uploads/
 quotes.json
 quotes.json.tmp
+progress.json
+progress.json.tmp
 work/
 output/
 *.log

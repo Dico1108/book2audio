@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
+from ..progress import ProgressStore
 from ..quotes import SORTS, QuoteStore
 from ..voices import VOICES, sample_path, sample_url
 from .jobs import JobManager
@@ -30,6 +31,12 @@ class TagsIn(BaseModel):
     tags: list[str] = Field(default_factory=list)
 
 
+class ProgressIn(BaseModel):
+    index: int = Field(ge=0)
+    time: float = Field(ge=0)
+    duration: float = Field(ge=0, default=0)
+
+
 def _relative(path: Path, root: Path) -> str:
     return path.resolve().relative_to(root.resolve()).as_posix()
 
@@ -38,6 +45,7 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
                quotes: QuoteStore | None = None) -> FastAPI:
     basic = HTTPBasic(auto_error=False)
     quote_store = quotes or QuoteStore(output_root.parent / "quotes.json")
+    progress_store = ProgressStore(output_root.parent / "progress.json")
 
     def require_password(creds: HTTPBasicCredentials | None = Depends(basic)) -> None:
         if password is None:
@@ -158,6 +166,20 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
                     "text": chapter["text"],
                 }
         raise HTTPException(status_code=404, detail="No such chapter")
+
+    @app.get("/api/progress")
+    def get_progress() -> dict:
+        return progress_store.all()
+
+    @app.put("/api/progress/{stem}")
+    def put_progress(stem: str, body: ProgressIn) -> dict:
+        manifest = load_manifest(stem)
+        if body.index >= len(manifest["chapters"]):
+            raise HTTPException(status_code=400, detail="No such chapter")
+        try:
+            return progress_store.set(stem, body.index, body.time, body.duration)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/quotes")
     def list_quotes(sort: str = "date") -> list[dict]:
