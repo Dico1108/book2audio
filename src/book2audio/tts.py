@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
 
 DEFAULT_VOICE = "af_heart"
 PAUSE_SECONDS = 0.4  # silence between TTS segments
+
+
+@dataclass(frozen=True)
+class SpokenWord:
+    text: str     # the word as spoken (after pronunciation rules)
+    start: float  # seconds into the chapter audio
+    end: float
 
 
 class TTSEngine(Protocol):
@@ -34,18 +42,33 @@ class KokoroEngine:
         return self._pipelines[lang_code]
 
     def synthesize(self, text: str, voice: str) -> np.ndarray:
+        audio, _words = self.synthesize_timed(text, voice)
+        return audio
+
+    def synthesize_timed(self, text: str, voice: str) -> tuple[np.ndarray, list[SpokenWord]]:
+        """Audio for the text, plus when each spoken word starts and ends (seconds into the audio)."""
         # Kokoro voice names start with a language letter: 'a' = American English, 'b' = British.
         lang_code = voice[0] if voice[:1] in ("a", "b") else "a"
         pipeline = self._pipeline(lang_code)
         pause = np.zeros(int(self.sample_rate * PAUSE_SECONDS), dtype=np.float32)
         pieces: list[np.ndarray] = []
-        for _graphemes, _phonemes, audio in pipeline(text, voice=voice, speed=1.0):
-            array = audio.detach().cpu().numpy() if hasattr(audio, "detach") else np.asarray(audio)
-            pieces.append(array.astype(np.float32).reshape(-1))
+        words: list[SpokenWord] = []
+        offset = 0.0  # seconds of audio written so far
+        for result in pipeline(text, voice=voice, speed=1.0):
+            if result.audio is None:
+                continue
+            array = result.audio.detach().cpu().numpy() if hasattr(result.audio, "detach") else np.asarray(result.audio)
+            array = array.astype(np.float32).reshape(-1)
+            # Kokoro gives word times relative to each chunk; shift them to the whole chapter.
+            for token in result.tokens or []:
+                if token.text and token.start_ts is not None and token.end_ts is not None:
+                    words.append(SpokenWord(token.text, offset + token.start_ts, offset + token.end_ts))
+            pieces.append(array)
             pieces.append(pause)
+            offset += (len(array) + len(pause)) / self.sample_rate
         if not pieces:
-            return np.zeros(0, dtype=np.float32)
-        return np.concatenate(pieces)
+            return np.zeros(0, dtype=np.float32), []
+        return np.concatenate(pieces), words
 
 
 def get_engine(name: str = "kokoro") -> TTSEngine:

@@ -242,6 +242,9 @@
   .reader-head .t div:last-child { font-size: .8rem; color: var(--muted); }
   .reader { flex: 1; overflow: auto; padding: 28px clamp(20px, 6vw, 56px) 40px; font-family: var(--serif); font-size: var(--rs, 1.15rem); line-height: 1.75; -webkit-user-select: text; user-select: text; }
   .reader p { margin: 0 0 1em; text-wrap: pretty; }
+  .reader .w { cursor: pointer; border-radius: 4px; transition: background .12s; }
+  .reader .w.now { background: color-mix(in srgb, var(--accent) 32%, transparent); }
+  .reader .w.q { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; }
   .reader ::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
   .reader-foot { border-top: 1px solid var(--line); padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
   .hint { color: var(--muted); font-size: .88rem; display: flex; align-items: center; gap: 8px; }
@@ -395,7 +398,7 @@
       <button class="speed" data-speed aria-label="Playback speed">1x</button>
     </div>
     <button class="icon-btn pl-more" id="pl-more" aria-label="Chapters and speed" aria-expanded="false"><svg><use href="#i-list"/></svg></button>
-    <button class="btn clip-btn" id="clip-btn" aria-label="Clip a quote from this chapter"><svg aria-hidden="true"><use href="#i-clip"/></svg><span class="lbl">Clip</span></button>
+    <button class="btn clip-btn" id="clip-btn" aria-label="Read along and clip quotes"><svg aria-hidden="true"><use href="#i-clip"/></svg><span class="lbl">Read</span></button>
   </div>
   <div class="pl-sheet" id="pl-sheet" hidden>
     <label class="sr-only" for="chapter-select-m">Chapter</label>
@@ -935,33 +938,134 @@ $("font-down").addEventListener("click", () => { readerSize = Math.max(0.9, +(re
 applyReaderSize();
 
 let lastFocus = null;
-async function openClip() {
+// The read-along state: which chapter is on screen, its word timings, and the word being spoken.
+const readShown = { number: null, words: [], timings: [], current: -1, follow: true, loading: false };
+
+// Split the chapter into words (one span per word), keeping the paragraphs.
+function renderReadText(box, data) {
+  const paras = data.text.split(/\n\s*\n|\n/).map(s => s.trim()).filter(Boolean);
+  const words = data.words || [];
+  let index = 0;
+  const html = paras.map(p => `<p>${p.split(/\s+/).map(w => `<span class="w" data-w="${index++}">${esc(w)}</span>`).join(" ")}</p>`).join("");
+  if (index !== words.length) {
+    // The words do not line up with the paragraphs: show the plain text instead.
+    box.innerHTML = paras.map(p => `<p>${esc(p)}</p>`).join("");
+    readShown.words = []; readShown.timings = [];
+    return;
+  }
+  box.innerHTML = html;
+  readShown.words = words;
+  readShown.timings = data.timings || [];
+}
+
+async function openClip(focus = null) {
   if (!P.stem) return;
-  lastFocus = document.activeElement;
+  if (!focus) lastFocus = document.activeElement;
   const number = P.index + 1;
   clipState = { stem: P.stem, number, positionSeconds: audio.currentTime || 0 };
+  const wasOpen = !$("clip").hidden;
   $("clip").hidden = false;
   $("clip-save").hidden = true;
   $("clip-hint").hidden = false;
-  $("clip-tags").value = "";
+  if (!wasOpen) $("clip-tags").value = "";
   $("clip-title").textContent = chapterName(P.paths[P.index]);
   $("clip-book").textContent = `${P.title} · Chapter ${number} · at ${fmt(clipState.positionSeconds)}`;
   const box = $("clip-text");
   box.innerHTML = `<p style="color:var(--muted)">Loading text…</p>`;
   $("clip-close").focus();
   const key = `${P.stem}/${number}`;
+  readShown.loading = true;
   try {
     chapterCache[key] ||= await api(`/api/books/${encodeURIComponent(P.stem)}/chapters/${number}`);
-    const paras = chapterCache[key].text.split(/\n\s*\n|\n/).map(s => s.trim()).filter(Boolean);
-    box.innerHTML = paras.map(p => `<p>${esc(p)}</p>`).join("");
-    const d = audio.duration;
-    if (isFinite(d) && d > 0) {
-      // Rough position: the same fraction through the text as through the audio.
-      box.scrollTop = Math.min(1, clipState.positionSeconds / d) * (box.scrollHeight - box.clientHeight);
+    renderReadText(box, chapterCache[key]);
+    readShown.number = number;
+    readShown.current = -1;
+    readShown.follow = true;
+    if (focus) {
+      markQuoteRange(focus.start, focus.end);
+    } else if (!readShown.timings.length) {
+      // No word timings for this book: a rough position, from the same fraction of the audio.
+      const d = audio.duration;
+      if (isFinite(d) && d > 0) box.scrollTop = Math.min(1, clipState.positionSeconds / d) * (box.scrollHeight - box.clientHeight);
     }
+    followReader(audio.currentTime);
   } catch (err) {
     box.innerHTML = `<p style="color:var(--danger)">${esc(err.message)}</p>`;
+  } finally {
+    readShown.loading = false;
   }
+}
+
+// Highlight the word being spoken. Called on every playback time update.
+function followReader(t) {
+  if ($("clip").hidden) return;
+  if (readShown.number !== P.index + 1) { if (!readShown.loading) openClip(); return; }
+  const tm = readShown.timings;
+  if (!tm.length) return;
+  let lo = 0, hi = tm.length - 1, found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (tm[mid][0] <= t) { found = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (found === readShown.current) return;
+  const box = $("clip-text");
+  box.querySelectorAll(".w.now").forEach(el => el.classList.remove("now"));
+  readShown.current = found;
+  if (found < 0) return;
+  const el = box.querySelector(`[data-w="${found}"]`);
+  if (!el) return;
+  el.classList.add("now");
+  if (readShown.follow && window.getSelection().isCollapsed) el.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+audio.addEventListener("timeupdate", () => followReader(audio.currentTime));
+
+// Tap a word to play from it. (A selection for a quote does not count as a tap.)
+$("clip-text").addEventListener("click", (e) => {
+  const w = e.target.closest(".w");
+  if (!w || !window.getSelection().isCollapsed) return;
+  const span = readShown.timings[Number(w.dataset.w)];
+  if (!span) { toast("Read-along is not ready for this book. Make it again to turn it on."); return; }
+  readShown.follow = true;
+  audio.currentTime = span[0];
+  if (audio.paused) audio.play().catch(() => {});
+});
+// Scrolling by hand stops the text from jumping back to the spoken word; a tap on a word turns it back on.
+["wheel", "touchmove"].forEach(ev => $("clip-text").addEventListener(ev, () => { readShown.follow = false; }, { passive: true }));
+
+// Word positions of a selection, as [first, last] word indexes (null if the selection is not on words).
+const wordAt = (node) => ((node.nodeType === 1 ? node : node.parentElement)?.closest(".w")) || null;
+function selectedWordRange() {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  const a = wordAt(r.startContainer), b = wordAt(r.endContainer);
+  return a && b ? [Number(a.dataset.w), Number(b.dataset.w)] : null;
+}
+
+function markQuoteRange(start, end) {
+  const box = $("clip-text");
+  box.querySelectorAll(".w.q").forEach(el => el.classList.remove("q"));
+  for (let i = start; i <= end; i++) box.querySelector(`[data-w="${i}"]`)?.classList.add("q");
+  box.querySelector(`[data-w="${start}"]`)?.scrollIntoView({ block: "center" });
+}
+
+// Find a saved quote's words in the chapter, for quotes saved before word positions were stored.
+const normWord = (s) => s.toLowerCase().replace(/[\W_]+/g, "");
+function findQuoteWords(words, text) {
+  const want = text.split(/\s+/).map(normWord).filter(Boolean);
+  if (!want.length) return null;
+  const have = words.map(normWord);
+  for (let i = 0; i < have.length; i++) {
+    if (have[i] !== want[0]) continue;
+    let k = 0, last = -1;
+    for (let j = i; j < have.length && k < want.length; j++) {
+      if (!have[j]) continue;
+      if (have[j] !== want[k]) break;
+      k++; last = j;
+    }
+    if (k === want.length) return [i, last];
+  }
+  return null;
 }
 function closeClip() {
   $("clip").hidden = true;
@@ -973,6 +1077,7 @@ $("clip").addEventListener("click", (e) => { if (e.target === $("clip")) closeCl
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("clip").hidden) closeClip(); });
 
 let selectedText = "";
+let selectedRange = null;
 function readSelection() {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount) return "";
@@ -985,6 +1090,7 @@ document.addEventListener("selectionchange", () => {
   const text = readSelection();
   if (!text) return; // keep the last selection while the user types tags
   selectedText = text;
+  selectedRange = selectedWordRange();
   $("clip-preview").textContent = text;
   $("clip-save").hidden = false;
   $("clip-hint").hidden = true;
@@ -998,6 +1104,7 @@ async function saveQuote() {
     await api("/api/quotes", jsonOpts("POST", {
       book_stem: clipState.stem, chapter_number: clipState.number, text: selectedText,
       position_seconds: clipState.positionSeconds, tags: parseTags($("clip-tags").value),
+      word_start: selectedRange ? selectedRange[0] : null, word_end: selectedRange ? selectedRange[1] : null,
     }));
     toast("Quote saved");
     selectedText = "";
@@ -1049,6 +1156,7 @@ function renderQuotes() {
       <input class="tag-add" id="tag-${esc(x.id)}" data-add-tag placeholder="+ tag" maxlength="40">
     </div>
     <div class="row">
+      <button class="btn ghost sm" data-go-quote><svg aria-hidden="true"><use href="#i-clip"/></svg>Go to in book</button>
       <button class="btn ghost sm" data-play-quote><svg aria-hidden="true"><use href="#i-play"/></svg>Play this moment</button>
       <span class="row" style="border:0;padding:0">
         <button class="icon-btn" data-copy aria-label="Copy quote"><svg><use href="#i-copy"/></svg></button>
@@ -1082,9 +1190,27 @@ $("quote-list").addEventListener("click", async (e) => {
     } else if (b.hasAttribute("data-play-quote")) {
       const book = await api(`/api/books/${encodeURIComponent(q.book_stem)}`);
       loadChapter(q.book_stem, book.chapters.map(c => c.mp3), q.chapter_number - 1, { seek: q.position_seconds });
+    } else if (b.hasAttribute("data-go-quote")) {
+      await goToQuote(q);
     }
   } catch (err) { toast(err.message); }
 });
+// Open the book at the quote: the audio is set to the quote's first word (not started), and the
+// text shows the quote underlined.
+async function goToQuote(q) {
+  const key = `${q.book_stem}/${q.chapter_number}`;
+  const [book, chapter] = await Promise.all([
+    api(`/api/books/${encodeURIComponent(q.book_stem)}`),
+    chapterCache[key] || api(`/api/books/${encodeURIComponent(q.book_stem)}/chapters/${q.chapter_number}`),
+  ]);
+  chapterCache[key] = chapter;
+  let range = q.word_start != null ? [q.word_start, q.word_end ?? q.word_start] : findQuoteWords(chapter.words || [], q.text);
+  const span = range && chapter.timings && chapter.timings[range[0]];
+  const seconds = span ? span[0] : (q.position_seconds || 0);
+  await loadChapter(q.book_stem, book.chapters.map(c => c.mp3), q.chapter_number - 1, { seek: seconds, autoplay: false });
+  openClip(range ? { start: range[0], end: range[1] } : null);
+}
+
 $("quote-list").addEventListener("keydown", async (e) => {
   if (e.key !== "Enter" || !e.target.hasAttribute("data-add-tag") || e.isComposing || e.keyCode === 229) return;
   const q = quotes.find(x => x.id === e.target.closest("[data-qid]").dataset.qid);
