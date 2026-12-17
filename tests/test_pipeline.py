@@ -51,8 +51,11 @@ def test_rerun_resumes_without_regenerating(sample_epub, fake_engine, tmp_path):
 def test_interrupted_run_resumes_from_missing_chapter(sample_epub, fake_engine, tmp_path):
     opts = _opts(tmp_path)
     build_audiobook(sample_epub, fake_engine, opts, lambda q: True, lambda m: None)
-    (wav,) = (tmp_path / "work" / sample_epub.stem / "wav").glob("002_*.wav")
-    wav.unlink()  # pretend the run died during chapter 2
+    wav_dir = tmp_path / "work" / sample_epub.stem / "wav"
+    (wav,) = wav_dir.glob("002_*.wav")
+    wav.unlink()  # pretend the run died during chapter 2 ...
+    for part in (wav_dir / "parts").glob("*"):
+        part.unlink()  # ... before any of its parts were saved
     before = len(fake_engine.calls)
     build_audiobook(sample_epub, fake_engine, opts, lambda q: True, lambda m: None)
     assert len(fake_engine.calls) == before + 1

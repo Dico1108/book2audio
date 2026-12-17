@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import socket
+from functools import partial
 from pathlib import Path
 
 import typer
@@ -69,7 +70,7 @@ def serve(
         work_root=work_dir,
         output_root=output_dir,
     )
-    manager = JobManager(lambda: get_engine("kokoro"), upload_dir, opts)
+    manager = JobManager(partial(get_engine, "kokoro"), upload_dir, opts)
     application = create_app(manager, output_dir, password, QuoteStore(Path("quotes.json")))
 
     typer.echo("")

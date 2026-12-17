@@ -91,7 +91,7 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
         ]
 
     @app.post("/api/jobs")
-    async def upload(file: UploadFile = File(...), no_claude: bool = False,
+    async def upload(file: UploadFile = File(...), no_claude: bool = True,
                      voice: str | None = None) -> dict:
         data = await file.read()
         try:

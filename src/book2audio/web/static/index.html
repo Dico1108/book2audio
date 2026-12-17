@@ -188,6 +188,9 @@
   .steps { display: flex; gap: 4px; }
   .steps span { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
   .steps span.on { background: var(--ink); }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--ink); transition: width .4s ease; }
+  .job-meta { font-size: 0.9rem; color: var(--ink-soft); }
   .steps span.wait { background: var(--accent); }
   .last-line { color: var(--muted); font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .question { padding: 14px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); white-space: pre-wrap; font-size: .92rem; }
@@ -386,7 +389,7 @@
           <audio id="sample-audio" preload="none"></audio>
         </fieldset>
         <div class="options">
-          <label class="switch"><input type="checkbox" id="no-claude">
+          <label class="switch"><input type="checkbox" id="no-claude" checked>
             <span>Skip Claude cleanup<small>Free and fast. Uses basic cleanup, so headers, page numbers and footnotes may be read aloud.</small></span>
           </label>
           <button type="submit" class="btn" id="upload-btn" disabled>Start converting</button>
@@ -1042,6 +1045,31 @@ $("upload-form").addEventListener("submit", async (e) => {
 function stepState(status) {
   return { queued: 1, running: 2, awaiting_approval: 2, done: 4, failed: 0, cancelled: 0 }[status] ?? 0;
 }
+function fmtEta(seconds) {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 1) return "under a minute";
+  if (minutes < 60) return `about ${minutes} min`;
+  return `about ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+// Progress, time left and a stall warning for a running job. The voice step reports per text piece.
+function progressBlock(job) {
+  if (job.status !== "running") return "";
+  const p = job.progress || {};
+  const stall = job.stalled
+    ? `<div class="err-box">No output for ${Math.round((job.idle_seconds || 0) / 60)} min. It may be stuck; check the log below.</div>`
+    : "";
+  if (p.phase === "packaging") {
+    return `<div class="job-meta">Packaging the audiobook...</div>${stall}`;
+  }
+  if (p.phase !== "voicing") {
+    return `<div class="job-meta">Preparing the text${stall ? "" : "..."}</div>${stall}`;
+  }
+  const eta = p.eta_seconds != null ? ` · ${fmtEta(p.eta_seconds)} left` : "";
+  return `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.percent}"><span style="width:${p.percent}%"></span></div>
+    <div class="job-meta">Voicing chapter ${p.chapter} of ${p.chapters} · ${p.percent}%${eta} · last update ${job.idle_seconds}s ago</div>${stall}`;
+}
+
 function jobCard(job) {
   const label = STATUS[job.status] || job.status;
   const n = stepState(job.status);
@@ -1058,6 +1086,7 @@ function jobCard(job) {
   return `<article class="card job${job.status === "awaiting_approval" ? " attention" : ""}">
     <div class="job-head"><span class="job-name">${esc(job.filename)}</span><span class="pill ${esc(job.status)}">${esc(label)}</span></div>
     ${ACTIVE.has(job.status) || job.status === "done" ? `<div class="steps" aria-hidden="true">${steps}</div>` : ""}
+    ${progressBlock(job)}
     ${job.status !== "awaiting_approval" && last ? `<div class="last-line">${esc(last)}</div>` : ""}
     ${question}${job.error ? `<div class="err-box">${esc(job.error)}</div>` : ""}${done}
     ${log.length ? `<details class="log"><summary>Log (${log.length})</summary><pre>${log.map(esc).join("\n")}</pre></details>` : ""}
