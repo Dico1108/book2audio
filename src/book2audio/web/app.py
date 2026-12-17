@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
+from .. import book_details
 from ..progress import ProgressStore
 from ..quotes import SORTS, QuoteStore
 from ..voices import VOICE_BY_NAME, VOICES, sample_path, sample_url
@@ -32,6 +33,13 @@ class QuoteIn(BaseModel):
 
 class TagsIn(BaseModel):
     tags: list[str] = Field(default_factory=list)
+
+
+class DetailsIn(BaseModel):
+    title: str | None = None
+    author: str | None = None
+    voice_label: str | None = None
+    color: str | None = None
 
 
 class ProgressIn(BaseModel):
@@ -143,13 +151,16 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
     def book_summary(stem: str) -> dict:
         """Title, author and chapter list (no text). The text comes from /api/books/{stem}/chapters/{n}."""
         manifest = load_manifest(stem)
+        edits = book_details.load(output_root.resolve() / stem)
         voice = VOICE_BY_NAME.get(manifest.get("voice") or "")
         return {
             "stem": stem,
-            "title": manifest["title"],
-            "author": manifest["author"],
+            "title": edits.get("title", manifest["title"]),
+            "author": edits.get("author", manifest["author"]),
+            "color": edits.get("color"),
             "voice": None if voice is None else {
-                "name": voice.name, "label": voice.label, "accent": voice.accent, "gender": voice.gender,
+                "name": voice.name, "label": edits.get("voice_label", voice.label),
+                "accent": voice.accent, "gender": voice.gender,
             },
             "m4b": f"{stem}/{manifest['m4b']}",
             "chapters": [
@@ -157,6 +168,16 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
                 for c in manifest["chapters"]
             ],
         }
+
+    @app.put("/api/books/{stem}/details")
+    def edit_details(stem: str, body: DetailsIn) -> dict:
+        """Change a book's title, author, voice label or cover colour. An empty value puts back the original."""
+        load_manifest(stem)  # 404 unless this is a real book
+        try:
+            book_details.update(output_root.resolve() / stem, body.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return book_summary(stem)
 
     @app.delete("/api/books/{stem}")
     def delete_book(stem: str) -> dict:
