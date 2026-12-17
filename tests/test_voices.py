@@ -63,7 +63,7 @@ def test_api_voices_lists_samples_once_made(tmp_path):
 def test_job_runs_with_the_voice_it_was_sent_with(tmp_path, monkeypatch):
     seen = {}
 
-    def fake_build(path, engine, opts, ask, log):
+    def fake_build(path, engine, opts, ask, log, engine_factory=None, progress=None):
         seen["voice"] = opts.voice
         m4b = opts.output_root / "Book" / "Book.m4b"
         m4b.parent.mkdir(parents=True, exist_ok=True)

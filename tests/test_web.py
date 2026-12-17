@@ -98,7 +98,8 @@ def test_approve_is_refused_when_not_waiting(tmp_path, fake_engine):
 def test_claude_job_waits_for_approval_and_can_be_cancelled(tmp_path, fake_engine):
     manager = _manager(tmp_path, fake_engine, start_worker=False)
     client = TestClient(create_app(manager, tmp_path / "output", None))
-    resp = client.post("/api/jobs", files={"file": ("essay.txt", b"A short essay. It has two sentences.", "text/plain")})
+    resp = client.post("/api/jobs?no_claude=false",
+                       files={"file": ("essay.txt", b"A short essay. It has two sentences.", "text/plain")})
     job_id = resp.json()["id"]
 
     worker = threading.Thread(target=manager._run, args=(job_id,), daemon=True)

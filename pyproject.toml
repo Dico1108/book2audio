@@ -42,3 +42,5 @@ packages = ["src/book2audio"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Worker processes (spawn) fail on Windows when pytest captures file descriptors, so capture at sys level.
+addopts = "--capture=sys"

@@ -27,6 +27,8 @@ DONE = "done"
 FAILED = "failed"
 CANCELLED = "cancelled"
 
+STALL_SECONDS = 600  # a running job with no output for this long is flagged on its card
+
 
 @dataclass
 class Job:
@@ -40,8 +42,11 @@ class Job:
     m4b: str = ""           # path relative to the output root
     chapters: list[str] = field(default_factory=list)  # relative MP3 paths
     created: float = field(default_factory=time.time)
+    progress: dict = field(default_factory=dict)  # latest event from the voicing step (see pipeline)
+    updated: float = field(default_factory=time.time)  # last log line or progress event
 
     def to_dict(self) -> dict:
+        idle = max(0, int(time.time() - self.updated))
         return {
             "id": self.id,
             "filename": self.filename,
@@ -52,6 +57,10 @@ class Job:
             "stem": self.stem,
             "m4b": self.m4b,
             "chapters": self.chapters,
+            "progress": self.progress,
+            "idle_seconds": idle,
+            # Running with no log line or progress for a long time: probably stuck, worth a look.
+            "stalled": self.status == RUNNING and idle > STALL_SECONDS,
         }
 
 
@@ -75,7 +84,7 @@ class JobManager:
 
     # ---- public API used by the web routes -------------------------------------------------
 
-    def submit(self, original_name: str, data: bytes, no_claude: bool = False,
+    def submit(self, original_name: str, data: bytes, no_claude: bool = True,
                voice: str | None = None) -> Job:
         suffix = Path(original_name).suffix.lower()
         if suffix not in ALLOWED_SUFFIXES:
@@ -142,6 +151,12 @@ class JobManager:
     def _log(self, job: Job, message: str) -> None:
         with self._lock:
             job.lines.append(message)
+            job.updated = time.time()
+
+    def _progress(self, job: Job, event: dict) -> None:
+        with self._lock:
+            job.progress = event
+            job.updated = time.time()
 
     def _ask(self, job: Job) -> Callable[[str], bool]:
         def ask(question: str) -> bool:
@@ -167,13 +182,15 @@ class JobManager:
             return
         job.status = RUNNING
         path = self._input_path.pop(job_id)
-        opts = replace(self._opts, no_claude=self._no_claude.pop(job_id, False),
+        opts = replace(self._opts, no_claude=self._no_claude.pop(job_id, True),
                        voice=self._voice.pop(job_id, self._opts.voice))
         try:
             m4b = build_audiobook(
                 path, self._engine_once(), opts,
                 ask=self._ask(job),
                 log=lambda message: self._log(job, message),
+                engine_factory=self._engine_factory,
+                progress=lambda event: self._progress(job, event),
             )
         except CleanupAborted:
             job.status = CANCELLED

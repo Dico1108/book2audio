@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -30,6 +31,7 @@ class KokoroEngine:
     """Local neural voice from the `kokoro` package. Model weights download on first use."""
 
     sample_rate = 24_000
+    reports_progress = True  # synthesize_timed() can report how many characters it has voiced
 
     def __init__(self) -> None:
         self._pipelines: dict[str, object] = {}
@@ -45,8 +47,12 @@ class KokoroEngine:
         audio, _words = self.synthesize_timed(text, voice)
         return audio
 
-    def synthesize_timed(self, text: str, voice: str) -> tuple[np.ndarray, list[SpokenWord]]:
-        """Audio for the text, plus when each spoken word starts and ends (seconds into the audio)."""
+    def synthesize_timed(self, text: str, voice: str,
+                         on_progress: Callable[[int], None] | None = None) -> tuple[np.ndarray, list[SpokenWord]]:
+        """Audio for the text, plus when each spoken word starts and ends (seconds into the audio).
+
+        on_progress, if given, is called with the number of characters each piece of text covers.
+        """
         # Kokoro voice names start with a language letter: 'a' = American English, 'b' = British.
         lang_code = voice[0] if voice[:1] in ("a", "b") else "a"
         pipeline = self._pipeline(lang_code)
@@ -55,6 +61,8 @@ class KokoroEngine:
         words: list[SpokenWord] = []
         offset = 0.0  # seconds of audio written so far
         for result in pipeline(text, voice=voice, speed=1.0):
+            if on_progress is not None:
+                on_progress(len(getattr(result, "graphemes", "") or ""))
             if result.audio is None:
                 continue
             array = result.audio.detach().cpu().numpy() if hasattr(result.audio, "detach") else np.asarray(result.audio)
