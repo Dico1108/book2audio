@@ -29,7 +29,7 @@ from .tts import SpokenWord, TTSEngine
 
 @dataclass
 class RunOptions:
-    voice: str = "af_heart"
+    voice: str = "bf_emma"
     no_claude: bool = True  # free and offline by default; Claude is used only when asked for
     batch: bool = False
     pronunciations: Path = Path("pronunciations.txt")
@@ -469,18 +469,20 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
     m4b = out / f"{_safe_title(book.title)}.m4b"
     log("Packaging chaptered .m4b...")
     build_m4b(mp3s, m4b, work, book.title, book.author)
-    write_book_manifest(out, book, name, m4b.name, mp3_names, page_timings)
+    write_book_manifest(out, book, name, m4b.name, mp3_names, page_timings, voice=opts.voice)
     log(f"Done: {m4b}")
     return m4b
 
 
 def write_book_manifest(out: Path, book: Book, stem: str, m4b_name: str, mp3_names: list[str],
-                        timings: list[list[tuple[float, float]]] | None = None) -> Path:
-    """Save title, author, chapter text and word timings next to the audio, for the web app."""
+                        timings: list[list[tuple[float, float]]] | None = None,
+                        voice: str | None = None) -> Path:
+    """Save title, author, voice, chapter text and word timings next to the audio, for the web app."""
     manifest = {
         "stem": stem,
         "title": book.title,
         "author": book.author,
+        "voice": voice,  # the Kokoro voice that read the book; None for books made before this was saved
         "m4b": m4b_name,
         "chapters": [
             {
