@@ -14,6 +14,7 @@ from typing import Callable
 
 from ..cleanup_claude import CleanupAborted
 from ..pipeline import RunOptions, _safe_name, build_audiobook
+from ..voices import is_known_voice
 from ..tts import TTSEngine
 
 ALLOWED_SUFFIXES = {".pdf", ".epub", ".txt"}
@@ -66,6 +67,7 @@ class JobManager:
         self._approved: dict[str, bool] = {}
         self._input_path: dict[str, Path] = {}
         self._no_claude: dict[str, bool] = {}
+        self._voice: dict[str, str] = {}
         self._queue: queue.Queue[str] = queue.Queue()
         self._lock = threading.Lock()
         if start_worker:
@@ -73,12 +75,16 @@ class JobManager:
 
     # ---- public API used by the web routes -------------------------------------------------
 
-    def submit(self, original_name: str, data: bytes, no_claude: bool = False) -> Job:
+    def submit(self, original_name: str, data: bytes, no_claude: bool = False,
+               voice: str | None = None) -> Job:
         suffix = Path(original_name).suffix.lower()
         if suffix not in ALLOWED_SUFFIXES:
             raise ValueError("Only .pdf, .epub and .txt files are supported.")
         if len(data) > MAX_UPLOAD_BYTES:
             raise ValueError("File is larger than 200 MB.")
+        voice = voice or self._opts.voice
+        if not is_known_voice(voice):
+            raise ValueError(f"Unknown voice '{voice}'.")
         job_id = uuid.uuid4().hex[:12]
         safe = re.sub(r"[^A-Za-z0-9._ -]+", "_", Path(original_name).name).strip(" ._") or "book"
         folder = self._upload_root / job_id
@@ -87,11 +93,12 @@ class JobManager:
         path.write_bytes(data)
         job = Job(id=job_id, filename=Path(original_name).name, stem=_safe_name(path.stem))
         mode = "basic cleanup, no Claude" if no_claude else "Claude cleanup"
-        job.lines.append(f"Uploaded {job.filename} ({len(data) / 1_048_576:.1f} MB, {mode}). Waiting in queue.")
+        job.lines.append(f"Uploaded {job.filename} ({len(data) / 1_048_576:.1f} MB, {mode}, voice {voice}). Waiting in queue.")
         with self._lock:
             self._jobs[job_id] = job
             self._input_path[job_id] = path
             self._no_claude[job_id] = no_claude
+            self._voice[job_id] = voice
         self._queue.put(job_id)
         return job
 
@@ -160,7 +167,8 @@ class JobManager:
             return
         job.status = RUNNING
         path = self._input_path.pop(job_id)
-        opts = replace(self._opts, no_claude=self._no_claude.pop(job_id, False))
+        opts = replace(self._opts, no_claude=self._no_claude.pop(job_id, False),
+                       voice=self._voice.pop(job_id, self._opts.voice))
         try:
             m4b = build_audiobook(
                 path, self._engine_once(), opts,
