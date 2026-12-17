@@ -192,6 +192,13 @@
   .bar span { display: block; height: 100%; background: var(--ink); transition: width .4s ease; }
   .job-meta { font-size: 0.9rem; color: var(--ink-soft); }
   .voice-line { color: var(--muted); margin: 6px 0 0; }
+  .edit-form { display: flex; flex-direction: column; gap: 12px; padding: 16px; margin-top: 14px; }
+  .edit-form label { display: flex; flex-direction: column; gap: 4px; font-size: .92rem; }
+  .edit-form label:has(input[type=color]) { flex-direction: row; align-items: center; gap: 10px; }
+  .edit-form input[type=text], .edit-form input:not([type]) { font: inherit; min-height: 40px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 4px 10px; }
+  .edit-form input[type=color] { width: 56px; height: 40px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+  .edit-form .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .swatch-btn { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
   .steps span.wait { background: var(--accent); }
   .last-line { color: var(--muted); font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .question { padding: 14px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); white-space: pre-wrap; font-size: .92rem; }
@@ -535,8 +542,10 @@ const jsonOpts = (method, body) => ({ method, headers: { "Content-Type": "applic
 /* Covers: deterministic cloth colours from the title */
 const CLOTH = ["#1d3557", "#2f5d50", "#6b2d3c", "#3d3a6b", "#7a4b1e", "#24505f", "#4a5a2a", "#5a2f5e"];
 function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
-function cover(title, author, mini) {
-  const bg = CLOTH[hash(title) % CLOTH.length];
+// The colour a book's cover gets when you have not picked one.
+function defaultColor(title) { return CLOTH[hash(title) % CLOTH.length]; }
+function cover(title, author, mini, color) {
+  const bg = color || defaultColor(title);
   return `<div class="cover${mini ? " mini" : ""}" style="background:${bg}" aria-hidden="true"><div class="cover-title">${esc(title)}</div><div class="cover-author">${esc(author || "")}</div></div>`;
 }
 
@@ -546,7 +555,7 @@ async function bookMeta(stem) {
   if (meta[stem]) return meta[stem];
   try {
     const b = await api(`/api/books/${encodeURIComponent(stem)}`);
-    meta[stem] = { title: b.title || prettyStem(stem), author: b.author || "", hasText: true, chapters: b.chapters, voice: b.voice ?? null };
+    meta[stem] = { title: b.title || prettyStem(stem), author: b.author || "", hasText: true, chapters: b.chapters, voice: b.voice ?? null, color: b.color ?? null };
   } catch {
     meta[stem] = { title: prettyStem(stem), author: "", hasText: false };
   }
@@ -668,7 +677,7 @@ async function loadChapter(stem, paths, index, { seek = null, autoplay = true } 
   audio.playbackRate = store.get("speed", 1);
   $("pl-title").textContent = chapterName(paths[index]);
   $("pl-sub").textContent = `${m.title}${m.author ? " · " + m.author : ""} · Chapter ${index + 1} of ${paths.length}`;
-  $("pl-cover").innerHTML = cover(m.title, m.author, true);
+  $("pl-cover").innerHTML = cover(m.title, m.author, true, m.color);
   renderChapterSelects();
   setPlayerVisible();
   if (seek != null) audio.addEventListener("loadedmetadata", () => { audio.currentTime = Math.min(seek, audio.duration || seek); }, { once: true });
@@ -793,7 +802,7 @@ async function refreshLibrary() {
     const state = pr ? `Chapter ${pr.index + 1} of ${item.chapters.length}` : `${item.chapters.length} chapters`;
     return `<div class="book-card">
       <button class="book" data-open="${esc(item.name)}" aria-label="${esc(m.title)}${m.author ? " by " + esc(m.author) : ""}">
-        ${cover(m.title, m.author)}
+        ${cover(m.title, m.author, false, m.color)}
         <span class="book-title">${esc(m.title)}</span>
         <span class="book-meta">${esc(m.author ? m.author + " · " : "")}${esc(state)}</span>
       </button>
@@ -838,7 +847,7 @@ function renderResume() {
     const total = item.chapters.length;
     const pct = Math.min(100, ((pr.index + (pr.dur ? pr.time / pr.dur : 0)) / total) * 100);
     return `<div class="card resume">
-      ${cover(m.title, m.author)}
+      ${cover(m.title, m.author, false, m.color)}
       <div class="resume-body">
         <div class="resume-title">${esc(m.title)}</div>
         <div class="resume-sub">${esc(chapterName(item.chapters[pr.index] || ""))} · ${fmt(pr.time)} in</div>
@@ -848,6 +857,63 @@ function renderResume() {
     </div>`;
   }).join("");
 }
+
+// Your edits to a book: title, author, voice label (the name shown, not the voice itself) and cover colour.
+let editing = null;     // the stem of the book whose edit form is open
+let colorReset = false; // true when "Use default colour" was pressed in the open form
+
+function editForm(stem, m) {
+  const current = m.color || defaultColor(m.title);
+  return `<form class="card edit-form" id="edit-form" data-stem="${esc(stem)}">
+    <label>Title <input name="title" value="${esc(m.title)}" maxlength="200"></label>
+    <label>Author <input name="author" value="${esc(m.author)}" maxlength="200"></label>
+    ${m.voice ? `<label>Voice label <input name="voice_label" value="${esc(m.voice.label)}" maxlength="40"></label>` : ""}
+    <div class="swatches" role="group" aria-label="Quick colours">
+      ${CLOTH.map(c => `<button type="button" class="swatch-btn" data-pick-color="${c}" aria-label="Colour ${c}" style="background:${c}"></button>`).join("")}
+    </div>
+    <div class="row">
+      <label>Cover colour <input type="color" name="color" value="${current}"></label>
+      <button type="button" class="btn ghost sm" data-reset-color>Use default colour</button>
+    </div>
+    <div class="row">
+      <button class="btn" type="submit">Save</button>
+      <button class="btn ghost" type="button" data-cancel-edit>Cancel</button>
+    </div>
+  </form>`;
+}
+
+async function saveDetails(stem, form) {
+  const data = new FormData(form);
+  const body = {
+    title: data.get("title") ?? "",
+    author: data.get("author") ?? "",
+    voice_label: data.has("voice_label") ? data.get("voice_label") : null,
+    color: colorReset ? "" : (data.get("color") || ""),
+  };
+  try {
+    const b = await api(`/api/books/${encodeURIComponent(stem)}/details`, jsonOpts("PUT", body));
+    meta[stem] = { ...meta[stem], title: b.title, author: b.author, voice: b.voice, color: b.color };
+    editing = null;
+    colorReset = false;
+    toast("Saved");
+    renderDetail(stem);
+    refreshLibrary();
+  } catch (err) { toast(err.message); }
+}
+
+$("lib-detail").addEventListener("click", (e) => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  if (t.dataset.editDetails) { editing = t.dataset.editDetails; colorReset = false; renderDetail(editing); }
+  else if (t.hasAttribute("data-cancel-edit")) { editing = null; colorReset = false; renderDetail(openStem); }
+  else if (t.hasAttribute("data-reset-color")) { colorReset = true; const input = document.querySelector("#edit-form input[name=color]"); if (input) input.value = defaultColor($("edit-form").querySelector("input[name=title]").value); }
+  else if (t.dataset.pickColor) { colorReset = false; const input = document.querySelector("#edit-form input[name=color]"); if (input) input.value = t.dataset.pickColor; }
+});
+$("lib-detail").addEventListener("submit", (e) => {
+  if (e.target.id !== "edit-form") return;
+  e.preventDefault();
+  saveDetails(e.target.dataset.stem, e.target);
+});
 
 // Which voice reads this book. Books made before voices were saved have no record.
 function voiceLine(m) {
@@ -865,14 +931,16 @@ function renderDetail(stem) {
     <div>
       <button class="back-link" data-close-detail><svg width="18" height="18" aria-hidden="true"><use href="#i-left"/></svg>Library</button>
       <div class="detail-head">
-        <div class="detail-cover">${cover(m.title, m.author)}</div>
+        <div class="detail-cover">${cover(m.title, m.author, false, m.color)}</div>
         <div style="min-width:0">
           <h1>${esc(m.title)}</h1>
           <p class="lede">${esc(m.author || "Unknown author")} · ${item.chapters.length} chapters${m.hasText ? "" : " · no saved text, clipping unavailable"}</p>
           ${voiceLine(m)}
+          ${editing === stem ? editForm(stem, m) : ""}
           <div class="actions">
             <button class="btn" data-play-book="${esc(stem)}"><svg aria-hidden="true"><use href="#i-play"/></svg>${pr ? "Resume chapter " + (pr.index + 1) : "Play from start"}</button>
             <button class="btn ghost" data-read="${esc(stem)}">Read along</button>
+            <button class="btn ghost" data-edit-details="${esc(stem)}">Edit details</button>
             <a class="btn ghost" href="${esc(fileUrl(item.m4b))}?download=1" download><svg aria-hidden="true"><use href="#i-down"/></svg>Download .m4b</a>
           </div>
         </div>
