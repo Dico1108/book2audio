@@ -23,6 +23,8 @@ models/
 # Books and audio: never commit these
 input/
 uploads/
+quotes.json
+quotes.json.tmp
 work/
 output/
 *.log
