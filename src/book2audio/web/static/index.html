@@ -2,474 +2,961 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d3557" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f141b" media="(prefers-color-scheme: dark)">
 <title>book2audio</title>
 <style>
-  :root { color-scheme: light dark; --accent: #3b6ea8; --muted: #777; --card: rgba(127,127,127,.09); --warn: rgba(230,170,60,.2); }
+  :root {
+    color-scheme: light dark;
+    --ink: #1d3557;
+    --ink-soft: #2c4a72;
+    --accent: #e0a526;
+    --bg: #f3f5f8;
+    --surface: #ffffff;
+    --line: #dde2ea;
+    --text: #17202c;
+    --muted: #5b6778;
+    --danger: #b3261e;
+    --on-ink: #ffffff;
+    --radius: 14px;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", "Liberation Sans", Arial, sans-serif;
+    --player-h: 0px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #8fb3e3; --ink-soft: #a9c5ec; --bg: #0f141b; --surface: #171e28;
+      --line: #273242; --text: #e6ebf2; --muted: #93a0b3; --danger: #f2827a; --on-ink: #0f141b;
+    }
+  }
   * { box-sizing: border-box; }
-  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0 auto; padding: 16px 16px 150px; max-width: 760px; line-height: 1.4; }
-  body.no-player { padding-bottom: 24px; }
-  h1 { font-size: 1.5rem; margin: 0 0 4px; }
-  h2 { font-size: 1.1rem; margin: 22px 0 8px; }
-  .sub { color: var(--muted); margin: 0 0 14px; font-size: .9rem; }
-  .panel { background: var(--card); border-radius: 12px; padding: 14px; }
-  .card { background: var(--card); border-radius: 12px; padding: 12px; margin: 10px 0; }
-  .card h3 { font-size: 1rem; margin: 0 0 6px; word-break: break-word; }
-  input[type=file] { width: 100%; margin: 8px 0; }
-  input[type=text], select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--muted); background: transparent; color: inherit; min-height: 40px; }
-  label.check { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-size: .95rem; }
-  button { font: inherit; border: 0; border-radius: 10px; padding: 10px 14px; background: var(--accent); color: #fff; cursor: pointer; min-height: 44px; }
-  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
-  button.danger { color: #c0392b; border-color: #c0392b; }
-  button:disabled { opacity: .5; }
-  .tabs { display: flex; gap: 6px; margin: 4px 0 14px; }
-  .tabs button { flex: 1; background: var(--card); color: inherit; }
-  .tabs button[aria-selected="true"] { background: var(--accent); color: #fff; }
-  .badge { display: inline-block; font-size: .75rem; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--muted); margin-left: 6px; font-weight: normal; }
-  .question { background: var(--warn); border-radius: 8px; padding: 10px; margin: 8px 0; white-space: pre-wrap; font-size: .92rem; }
-  .log { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .78rem; color: var(--muted); white-space: pre-wrap; max-height: 140px; overflow: auto; margin: 8px 0 0; }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
-  .error { color: #c0392b; font-size: .9rem; white-space: pre-wrap; }
-  .chapters button { display: block; width: 100%; text-align: left; margin: 4px 0; background: transparent; color: var(--accent); border: 1px solid var(--card); }
-  .meta { color: var(--muted); font-size: .85rem; margin: 4px 0; }
-  .empty { color: var(--muted); font-size: .9rem; }
-  a { color: var(--accent); }
-  blockquote { margin: 6px 0; padding: 4px 0 4px 12px; border-left: 3px solid var(--accent); font-size: 1rem; white-space: pre-wrap; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
-  .chip { background: var(--card); border: 1px solid var(--muted); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: .85rem; display: inline-flex; align-items: center; gap: 4px; }
-  .chip button { background: none; color: inherit; border: 0; padding: 0 6px; min-height: 0; font-size: 1rem; }
+  html { background: var(--bg); }
+  body { margin: 0; font-family: var(--sans); color: var(--text); background: var(--bg); line-height: 1.5; font-size: 15px; -webkit-font-smoothing: antialiased; }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  [hidden] { display: none !important; }
 
-  /* Persistent player bar */
-  #player { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); backdrop-filter: blur(6px); border-top: 1px solid var(--muted); padding: 10px 12px; }
-  #player[hidden] { display: none; }
-  #player .now { font-size: .9rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #player .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
-  #player audio { width: 100%; margin-top: 6px; }
-  #player select { max-width: 100%; flex: 1; min-width: 0; }
-  #player button { min-height: 40px; padding: 8px 12px; }
+  /* ---------- Shell ---------- */
+  .shell { display: flex; min-height: 100dvh; }
+  .side { display: none; }
+  .main { flex: 1; min-width: 0; padding: 20px 16px calc(var(--player-h) + 88px); max-width: 1080px; margin: 0 auto; width: 100%; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-size: 1.35rem; font-weight: 700; color: var(--text); letter-spacing: -.01em; }
+  .brand-mark { width: 30px; height: 30px; border-radius: 8px; background: var(--ink); color: var(--on-ink); display: flex; align-items: center; justify-content: center; }
+  .brand-mark svg { width: 18px; height: 18px; }
 
-  /* Clip panel */
-  #clip { position: fixed; inset: 0; background: Canvas; color: CanvasText; z-index: 10; display: flex; flex-direction: column; }
-  #clip[hidden] { display: none; }
-  #clip header { padding: 12px 16px; border-bottom: 1px solid var(--muted); display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-  #clip header h2 { margin: 0; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #clip-text { flex: 1; overflow: auto; padding: 16px; font-size: 1.05rem; line-height: 1.6; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
-  #clip-bar { border-top: 1px solid var(--muted); padding: 10px 12px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-  #clip-bar .hint { color: var(--muted); font-size: .85rem; }
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  .nav-btn { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px 10px; border: 0; background: none; color: var(--muted); font-size: .75rem; font-weight: 600; position: relative; }
+  .nav-btn svg { width: 22px; height: 22px; }
+  .nav-btn[aria-current="page"] { color: var(--ink); }
+  .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #1b1300; font-size: .7rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+  .nav-btn .count { position: absolute; top: 4px; left: calc(50% + 6px); }
 
-  #toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: #222; color: #fff; padding: 10px 14px; border-radius: 10px; font-size: .9rem; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
-  #toast.show { opacity: 1; }
+  @media (min-width: 860px) {
+    .side { display: flex; flex-direction: column; gap: 4px; width: 232px; flex-shrink: 0; padding: 22px 14px; border-right: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; height: 100dvh; }
+    .side .brand { padding: 0 8px 22px; }
+    .side .nav-btn { flex: none; flex-direction: row; gap: 12px; padding: 10px 12px; border-radius: 10px; font-size: .95rem; justify-content: flex-start; }
+    .side .nav-btn:hover { background: var(--bg); }
+    .side .nav-btn[aria-current="page"] { background: var(--ink); color: var(--on-ink); }
+    .side .nav-btn .count { position: static; margin-left: auto; }
+    .side .foot { margin-top: auto; padding: 8px 12px; font-size: .8rem; color: var(--muted); }
+    .tabbar, .topbar .brand { display: none; }
+    .main { padding: 32px 36px calc(var(--player-h) + 40px); }
+  }
+
+  h1 { font-family: var(--serif); font-size: 1.9rem; line-height: 1.15; margin: 0; letter-spacing: -.015em; text-wrap: balance; }
+  h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 28px 0 12px; font-weight: 700; }
+  .lede { color: var(--muted); margin: 6px 0 0; text-wrap: pretty; }
+
+  /* ---------- Buttons & inputs ---------- */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 16px; border-radius: 10px; border: 1px solid transparent; background: var(--ink); color: var(--on-ink); font-weight: 600; white-space: nowrap; text-decoration: none; }
+  .btn:hover { background: var(--ink-soft); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.ghost { background: transparent; color: var(--text); border-color: var(--line); }
+  .btn.ghost:hover { background: var(--bg); }
+  .btn.danger { color: var(--danger); }
+  .btn.sm { min-height: 34px; padding: 0 12px; font-size: .85rem; }
+  .btn svg { width: 18px; height: 18px; flex-shrink: 0; }
+  .icon-btn { width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent; color: var(--text); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .icon-btn:hover { background: var(--bg); }
+  .icon-btn svg { width: 22px; height: 22px; }
+  .field { min-height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  .empty { padding: 28px 20px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--radius); }
+
+  /* ---------- Library ---------- */
+  .resume { display: flex; gap: 16px; align-items: center; padding: 16px; margin-top: 20px; }
+  .resume .cover { width: 64px; }
+  .resume-body { flex: 1; min-width: 0; }
+  .eyebrow { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: var(--muted); }
+  .resume-title { font-family: var(--serif); font-size: 1.15rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .resume-sub { color: var(--muted); font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { height: 4px; border-radius: 2px; background: var(--line); margin-top: 8px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--accent); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 16px; }
+  .book { display: flex; flex-direction: column; gap: 8px; border: 0; background: none; padding: 0; text-align: left; }
+  .book:hover .cover { transform: translateY(-2px); box-shadow: 0 10px 22px -10px rgba(10,20,40,.45); }
+  .book-title { font-weight: 650; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .book-meta { color: var(--muted); font-size: .82rem; margin-top: -4px; }
+
+  /* Generated cover: a cloth-bound spine look from the title hash */
+  .cover { aspect-ratio: 2 / 3; width: 100%; border-radius: 4px 8px 8px 4px; position: relative; overflow: hidden; color: #fff; display: flex; flex-direction: column; justify-content: space-between; padding: 12% 12% 10% 18%; transition: transform .2s, box-shadow .2s; box-shadow: 0 4px 12px -6px rgba(10,20,40,.4); }
+  .cover::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 8%; background: rgba(0,0,0,.22); box-shadow: 1px 0 0 rgba(255,255,255,.12); }
+  .cover::after { content: ""; position: absolute; left: 18%; right: 12%; top: 50%; height: 1px; background: rgba(255,255,255,.35); }
+  .cover-title { font-family: var(--serif); font-weight: 700; font-size: clamp(.8rem, 1.9cqi, 1.05rem); line-height: 1.15; position: relative; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; text-wrap: balance; }
+  .cover-author { font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; opacity: .85; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cover.mini { width: 44px; padding: 0; border-radius: 3px 5px 5px 3px; }
+  .cover.mini .cover-title, .cover.mini .cover-author, .cover.mini::after { display: none; }
+
+  /* ---------- Book detail ---------- */
+  .detail { display: flex; flex-direction: column; gap: 24px; }
+  .detail-head { display: flex; gap: 20px; align-items: flex-end; }
+  .detail-cover { width: 120px; flex: 0 0 120px; }
+  @media (min-width: 720px) { .detail-cover { width: 150px; flex-basis: 150px; } }
+  .detail-head .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .back-link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); padding: 4px 0; font-weight: 600; margin-bottom: 8px; }
+  .chapters { list-style: none; margin: 0; padding: 0; overflow: hidden; }
+  .chapter { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 16px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; }
+  .chapters li:first-child .chapter { border-top: 0; }
+  .chapter:hover { background: var(--bg); }
+  .chapter .num { width: 26px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: .85rem; text-align: right; flex-shrink: 0; }
+  .chapter .name { flex: 1; min-width: 0; }
+  .chapter .state { color: var(--muted); font-size: .8rem; }
+  .chapter[aria-current="true"] { color: var(--ink); font-weight: 650; }
+  .chapter[aria-current="true"] .num { color: var(--accent); }
+
+  /* ---------- Convert ---------- */
+  .drop { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 34px 20px; border: 2px dashed var(--line); border-radius: var(--radius); background: var(--surface); transition: border-color .15s, background .15s; cursor: pointer; }
+  .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+  .drop svg { width: 34px; height: 34px; color: var(--ink); }
+  .drop strong { font-size: 1.05rem; }
+  .drop small { color: var(--muted); }
+  .picked { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-top: 12px; }
+  .picked .name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .picked .size { color: var(--muted); font-size: .85rem; }
+  .options { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 14px; }
+  .switch { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; max-width: 460px; }
+  .switch input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--ink); flex-shrink: 0; }
+  .switch span small { display: block; color: var(--muted); font-size: .82rem; }
+  .form-msg { margin-top: 10px; font-size: .9rem; color: var(--muted); }
+  .form-msg.err { color: var(--danger); }
+
+  .jobs { display: flex; flex-direction: column; gap: 12px; }
+  .job { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .job.attention { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .job-head { display: flex; gap: 12px; align-items: center; }
+  .job-name { flex: 1; min-width: 0; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill { font-size: .75rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--bg); color: var(--muted); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+  .pill.running { color: var(--ink); }
+  .pill.running::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 1.2s infinite; }
+  .pill.awaiting_approval { background: var(--accent); color: #1b1300; }
+  .pill.done { background: var(--ink); color: var(--on-ink); }
+  .pill.failed { color: var(--danger); }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .steps { display: flex; gap: 4px; }
+  .steps span { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+  .steps span.on { background: var(--ink); }
+  .steps span.wait { background: var(--accent); }
+  .last-line { color: var(--muted); font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .question { padding: 14px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, var(--surface)); white-space: pre-wrap; font-size: .92rem; }
+  .question b { display: block; margin-bottom: 4px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .err-box { color: var(--danger); font-size: .88rem; white-space: pre-wrap; }
+  details.log summary { cursor: pointer; color: var(--muted); font-size: .85rem; font-weight: 600; }
+  details.log pre { margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--bg); font: .78rem/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; max-height: 200px; overflow: auto; color: var(--muted); }
+
+  /* ---------- Quotes ---------- */
+  .q-tools { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
+  .q-tools .search { flex: 1; min-width: 200px; }
+  .tag-filter { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .tag { display: inline-flex; align-items: center; gap: 2px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: .8rem; font-weight: 600; color: var(--muted); }
+  button.tag:hover { color: var(--text); }
+  .tag[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+  .tag .x { border: 0; background: none; color: inherit; padding: 0 0 0 4px; font-size: 1rem; line-height: 1; }
+  .quotes { columns: 1; column-gap: 16px; margin-top: 16px; }
+  @media (min-width: 720px) { .quotes { columns: 2; } }
+  .quote { break-inside: avoid; margin-bottom: 16px; padding: 20px 20px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .quote blockquote { margin: 0; font-family: var(--serif); font-size: 1.12rem; line-height: 1.55; white-space: pre-wrap; text-wrap: pretty; }
+  .quote blockquote::before { content: "\201C"; display: block; font-size: 2.6rem; line-height: .6; color: var(--accent); height: 18px; }
+  .quote cite { font-style: normal; font-size: .85rem; color: var(--muted); }
+  .quote cite b { color: var(--text); font-weight: 650; }
+  .quote .tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .tag-add { border: 0; border-bottom: 1px dashed var(--line); background: none; padding: 2px 0; font-size: .8rem; width: 90px; }
+  .quote .row { border-top: 1px solid var(--line); padding-top: 10px; justify-content: space-between; }
+
+  /* ---------- Player ---------- */
+  #player { position: fixed; left: 0; right: 0; bottom: 61px; z-index: 25; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px -18px rgba(10,20,40,.5); }
+  @media (min-width: 860px) { #player { bottom: 0; left: 232px; } }
+  .seek { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 4px; margin: 0; background: linear-gradient(to right, var(--accent) var(--p, 0%), var(--line) var(--p, 0%)); cursor: pointer; }
+  .seek::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); }
+  .seek::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); }
+  .pl { display: flex; align-items: center; gap: 12px; padding: 10px 14px; max-width: 1080px; margin: 0 auto; }
+  .pl-info { flex: 1; min-width: 0; }
+  #pl-title { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pl-sub { font-size: .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pl-time { font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pl-ctrl { display: flex; align-items: center; gap: 2px; }
+  .play { width: 46px; height: 46px; background: var(--ink); color: var(--on-ink); }
+  .play:hover { background: var(--ink-soft); }
+  .skip { position: relative; }
+  .skip small { position: absolute; font-size: .55rem; font-weight: 800; top: 50%; left: 50%; transform: translate(-50%, -40%); }
+  .pl-extra { display: none; align-items: center; gap: 8px; }
+  .pl-extra select { max-width: 220px; min-height: 36px; font-size: .85rem; }
+  .speed { min-width: 52px; min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: none; font-weight: 700; font-size: .82rem; }
+  .clip-btn { min-height: 38px; }
+  .pl-more { display: flex; }
+  @media (min-width: 720px) { .pl-extra { display: flex; } .pl-more { display: none; } }
+  .pl-sheet { display: flex; gap: 8px; padding: 0 14px 12px; flex-wrap: wrap; }
+  .pl-sheet select { flex: 1; min-width: 0; }
+  @media (min-width: 720px) { .pl-sheet { display: none !important; } }
+  @media (max-width: 719px) { .pl .clip-btn .lbl { display: none; } .pl .clip-btn { padding: 0 10px; } }
+
+  /* ---------- Clip reader ---------- */
+  #clip { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: flex-end; background: rgba(8,14,24,.45); }
+  .reader-panel { width: min(720px, 100%); height: 100%; background: var(--surface); display: flex; flex-direction: column; box-shadow: -20px 0 40px -20px rgba(0,0,0,.4); animation: slide .22s ease-out; }
+  @keyframes slide { from { transform: translateX(24px); opacity: .6; } }
+  .reader-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px 20px; border-bottom: 1px solid var(--line); }
+  .reader-head .t { flex: 1; min-width: 0; }
+  .reader-head .t div:first-child { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .reader-head .t div:last-child { font-size: .8rem; color: var(--muted); }
+  .reader { flex: 1; overflow: auto; padding: 28px clamp(20px, 6vw, 56px) 40px; font-family: var(--serif); font-size: var(--rs, 1.15rem); line-height: 1.75; -webkit-user-select: text; user-select: text; }
+  .reader p { margin: 0 0 1em; text-wrap: pretty; }
+  .reader ::selection { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+  .reader-foot { border-top: 1px solid var(--line); padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .hint { color: var(--muted); font-size: .88rem; display: flex; align-items: center; gap: 8px; }
+  .picked-quote { font-family: var(--serif); font-size: .98rem; padding-left: 12px; border-left: 3px solid var(--accent); max-height: 72px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+  .save-row { display: flex; gap: 8px; }
+  .save-row input { flex: 1; min-width: 0; }
+
+  #toast { position: fixed; left: 50%; bottom: calc(var(--player-h) + 80px); transform: translate(-50%, 8px); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: .9rem; font-weight: 600; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; z-index: 60; }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 </style>
 </head>
-<body class="no-player">
-<h1>book2audio</h1>
-<p class="sub">Upload a book, approve the cost, then listen, clip quotes, and keep them here.</p>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6.5A2.5 2.5 0 0 0 4 21.5v-2Z"/><path d="M8 7h8"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+  <symbol id="i-quote" viewBox="0 0 24 24" fill="currentColor"><path d="M9.5 6C6.5 6.6 4 9.3 4 13v5h6v-6H7c0-2 1.2-3.3 3-3.8L9.5 6Zm9 0c-3 .6-5.5 3.3-5.5 7v5h6v-6h-3c0-2 1.2-3.3 3-3.8L18.5 6Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v4h-4"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v12M7 11l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h0M4 12h0M4 18h0"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+</svg>
 
-<div class="tabs" role="tablist">
-  <button role="tab" id="tab-books" aria-selected="true" data-tab="books">Books</button>
-  <button role="tab" id="tab-quotes" aria-selected="false" data-tab="quotes">Quotes</button>
+<div class="shell">
+  <nav class="side" aria-label="Main">
+    <div class="brand"><span class="brand-mark"><svg><use href="#i-wave"/></svg></span>book2audio</div>
+    <button class="nav-btn" data-view="library"><svg aria-hidden="true"><use href="#i-book"/></svg>Library</button>
+    <button class="nav-btn" data-view="convert"><svg aria-hidden="true"><use href="#i-upload"/></svg>Convert<span class="count" data-job-count hidden></span></button>
+    <button class="nav-btn" data-view="quotes"><svg aria-hidden="true"><use href="#i-quote"/></svg>Quotes<span class="count" data-quote-count hidden></span></button>
+    <div class="foot">Books become audiobooks on this computer.</div>
+  </nav>
+
+  <main class="main" id="main">
+    <div class="topbar">
+      <div class="brand"><span class="brand-mark"><svg><use href="#i-wave"/></svg></span>book2audio</div>
+    </div>
+
+    <!-- Library -->
+    <section id="view-library" aria-labelledby="lib-h">
+      <div id="lib-list">
+        <h1 id="lib-h">Your library</h1>
+        <p class="lede">Every finished audiobook, ready to play, read along with, or download.</p>
+        <div id="resume-slot"></div>
+        <h2>All books</h2>
+        <div id="library" class="grid"></div>
+      </div>
+      <div id="lib-detail" hidden></div>
+    </section>
+
+    <!-- Convert -->
+    <section id="view-convert" aria-labelledby="conv-h" hidden>
+      <h1 id="conv-h">Convert a book</h1>
+      <p class="lede">Upload a PDF, EPUB or plain text file. You approve the cost before any paid cleanup runs.</p>
+      <form id="upload-form" style="margin-top:20px">
+        <label class="drop" id="drop" for="file">
+          <svg aria-hidden="true"><use href="#i-upload"/></svg>
+          <strong>Drop a book here or click to choose</strong>
+          <small>.pdf, .epub or .txt, up to 200 MB</small>
+        </label>
+        <input type="file" id="file" accept=".pdf,.epub,.txt" class="sr-only">
+        <div class="picked card" id="picked" hidden>
+          <svg width="22" height="22" aria-hidden="true"><use href="#i-book"/></svg>
+          <span class="name" id="picked-name"></span>
+          <span class="size" id="picked-size"></span>
+          <button type="button" class="icon-btn" id="picked-clear" aria-label="Remove file"><svg><use href="#i-x"/></svg></button>
+        </div>
+        <div class="options">
+          <label class="switch"><input type="checkbox" id="no-claude">
+            <span>Skip Claude cleanup<small>Free and fast. Uses basic cleanup, so headers, page numbers and footnotes may be read aloud.</small></span>
+          </label>
+          <button type="submit" class="btn" id="upload-btn" disabled>Start converting</button>
+        </div>
+        <div class="form-msg" id="upload-msg" role="status"></div>
+      </form>
+      <h2>Jobs</h2>
+      <div id="jobs" class="jobs" aria-live="polite"></div>
+    </section>
+
+    <!-- Quotes -->
+    <section id="view-quotes" aria-labelledby="q-h" hidden>
+      <h1 id="q-h">Quotes</h1>
+      <p class="lede">Passages you clipped while listening. Tag them and jump back to the moment you heard them.</p>
+      <div class="q-tools">
+        <label class="sr-only" for="q-search">Search quotes</label>
+        <input class="field search" id="q-search" type="search" placeholder="Search text, book or author">
+        <label class="sr-only" for="sort">Sort quotes</label>
+        <select class="field" id="sort">
+          <option value="date">Newest first</option>
+          <option value="book">By author and book</option>
+          <option value="tag">By tag</option>
+        </select>
+      </div>
+      <div class="tag-filter" id="tag-filter"></div>
+      <div id="quote-list" class="quotes"></div>
+    </section>
+  </main>
 </div>
 
-<section id="view-books">
-  <div class="panel">
-    <form id="upload-form">
-      <input type="file" id="file" accept=".pdf,.epub,.txt" required>
-      <label class="check"><input type="checkbox" id="no-claude"> Skip Claude cleanup (free, basic cleanup)</label>
-      <button type="submit" id="upload-btn">Upload</button>
-      <div id="upload-msg" class="sub" style="margin-top:8px"></div>
-    </form>
+<nav class="tabbar" aria-label="Main">
+  <button class="nav-btn" data-view="library"><svg aria-hidden="true"><use href="#i-book"/></svg>Library</button>
+  <button class="nav-btn" data-view="convert"><svg aria-hidden="true"><use href="#i-upload"/></svg>Convert<span class="count" data-job-count hidden></span></button>
+  <button class="nav-btn" data-view="quotes"><svg aria-hidden="true"><use href="#i-quote"/></svg>Quotes</button>
+</nav>
+
+<!-- Persistent player -->
+<div id="player" hidden role="region" aria-label="Player">
+  <input type="range" class="seek" id="seek" min="0" max="1000" value="0" step="1" aria-label="Seek">
+  <div class="pl">
+    <div id="pl-cover"></div>
+    <div class="pl-info">
+      <div id="pl-title"></div>
+      <div id="pl-sub"></div>
+    </div>
+    <span class="pl-time" id="pl-time" aria-live="off">0:00 / 0:00</span>
+    <div class="pl-ctrl">
+      <button class="icon-btn skip" id="back15" aria-label="Back 15 seconds"><svg><use href="#i-back"/></svg><small aria-hidden="true">15</small></button>
+      <button class="icon-btn play" id="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+      <button class="icon-btn skip" id="fwd30" aria-label="Forward 30 seconds"><svg><use href="#i-fwd"/></svg><small aria-hidden="true">30</small></button>
+    </div>
+    <div class="pl-extra">
+      <label class="sr-only" for="chapter-select">Chapter</label>
+      <select class="field" id="chapter-select"></select>
+      <button class="speed" data-speed aria-label="Playback speed">1x</button>
+    </div>
+    <button class="icon-btn pl-more" id="pl-more" aria-label="Chapters and speed" aria-expanded="false"><svg><use href="#i-list"/></svg></button>
+    <button class="btn clip-btn" id="clip-btn" aria-label="Clip a quote from this chapter"><svg aria-hidden="true"><use href="#i-clip"/></svg><span class="lbl">Clip</span></button>
   </div>
-
-  <h2>Jobs</h2>
-  <div id="jobs"><p class="empty">No jobs yet.</p></div>
-
-  <h2>Library</h2>
-  <div id="library"><p class="empty">Finished audiobooks appear here.</p></div>
-</section>
-
-<section id="view-quotes" hidden>
-  <div class="actions" style="margin: 0 0 8px">
-    <label for="sort" class="sub" style="margin:0">Sort by</label>
-    <select id="sort">
-      <option value="date">Date added (newest first)</option>
-      <option value="book">Author and book</option>
-      <option value="tag">Tags</option>
-    </select>
+  <div class="pl-sheet" id="pl-sheet" hidden>
+    <label class="sr-only" for="chapter-select-m">Chapter</label>
+    <select class="field" id="chapter-select-m"></select>
+    <button class="speed" data-speed aria-label="Playback speed">1x</button>
   </div>
-  <div id="quote-list"><p class="empty">No quotes yet. Play a book, press Clip, and highlight a passage to save it.</p></div>
-</section>
+  <audio id="audio" preload="metadata"></audio>
+</div>
 
-<!-- Persistent player: keeps playing while you browse or clip -->
-<div id="player" hidden>
-  <div class="now" id="now"></div>
-  <audio id="audio" controls preload="auto"></audio>
-  <div class="row">
-    <select id="chapter-select" aria-label="Chapter"></select>
-    <button class="secondary" id="back15">&#9664;&#9664; 15 sec</button>
-    <button id="clip-btn">Clip</button>
+<!-- Clip reader -->
+<div id="clip" hidden>
+  <div class="reader-panel" role="dialog" aria-modal="true" aria-labelledby="clip-title">
+    <div class="reader-head">
+      <div class="t"><div id="clip-title"></div><div id="clip-book"></div></div>
+      <button class="icon-btn" id="font-down" aria-label="Smaller text" style="font-weight:700">A-</button>
+      <button class="icon-btn" id="font-up" aria-label="Larger text" style="font-weight:700;font-size:1.1rem">A+</button>
+      <button class="icon-btn" id="clip-close" aria-label="Close reader"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <div class="reader" id="clip-text" tabindex="0"></div>
+    <div class="reader-foot">
+      <div class="hint" id="clip-hint"><svg width="16" height="16" aria-hidden="true"><use href="#i-clip"/></svg>Highlight a passage to save it as a quote.</div>
+      <div id="clip-save" hidden>
+        <div class="picked-quote" id="clip-preview"></div>
+        <div class="save-row" style="margin-top:10px">
+          <label class="sr-only" for="clip-tags">Tags, separated by commas</label>
+          <input class="field" id="clip-tags" placeholder="Tags, comma separated (optional)" maxlength="200">
+          <button class="btn" id="save-quote">Save quote</button>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
-<!-- Clip panel: the chapter text; highlight a passage to save it as a quote -->
-<div id="clip" hidden role="dialog" aria-modal="true" aria-labelledby="clip-title">
-  <header>
-    <h2 id="clip-title"></h2>
-    <button class="secondary" id="clip-close">Close</button>
-  </header>
-  <div id="clip-text">Loading text...</div>
-  <div id="clip-bar">
-    <span class="hint" id="clip-hint">Highlight a passage, then tap Save quote.</span>
-    <button id="save-quote" hidden>Save quote</button>
-  </div>
-</div>
-
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
-const STATUS_LABEL = {
-  queued: "Queued", running: "Working", awaiting_approval: "Needs approval",
-  done: "Done", failed: "Failed", cancelled: "Cancelled"
+(() => {
+"use strict";
+const $ = (id) => document.getElementById(id);
+const STATUS = { queued: "Queued", running: "Working", awaiting_approval: "Needs approval", done: "Ready", failed: "Failed", cancelled: "Cancelled" };
+const ACTIVE = new Set(["queued", "running", "awaiting_approval"]);
+const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.75];
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("b2a:" + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("b2a:" + k, JSON.stringify(v)); } catch {} },
 };
 
-const $ = (id) => document.getElementById(id);
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fileUrl = (p) => window.B2A_FILE_URL ? window.B2A_FILE_URL(p) : "/files/" + p.split("/").map(encodeURIComponent).join("/");
+const chapterName = (p) => p.split("/").pop().replace(/\.mp3$/i, "").replace(/^\d+\s*-\s*/, "");
+const prettyStem = (s) => s.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+const fmt = (s) => {
+  if (!isFinite(s) || s < 0) s = 0;
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = Math.floor(s % 60);
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sec).padStart(2, "0");
+};
+const fmtSize = (b) => b > 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
 
-function esc(text) {
-  return String(text).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-}
-function filePath(path) {
-  return "/files/" + path.split("/").map(encodeURIComponent).join("/");
-}
-function chapterName(path) {
-  return path.split("/").pop().replace(/\.mp3$/, "").replace(/^\d+\s-\s/, "");
-}
-function toast(message) {
+function toast(msg) {
   const el = $("toast");
-  el.textContent = message;
+  el.textContent = msg;
   el.classList.add("show");
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => el.classList.remove("show"), 2200);
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.remove("show"), 2400);
 }
-async function api(url, options) {
-  const res = await fetch(url, options);
+async function api(url, opts) {
+  const res = await fetch(url, opts);
   if (!res.ok) {
     let detail = res.statusText;
-    try { detail = (await res.json()).detail || detail; } catch (e) {}
+    try { detail = (await res.json()).detail || detail; } catch {}
     throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
   return res.json();
 }
+const jsonOpts = (method, body) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-/* ---------- Tabs ---------- */
-function showTab(name) {
-  $("view-books").hidden = name !== "books";
-  $("view-quotes").hidden = name !== "quotes";
-  $("tab-books").setAttribute("aria-selected", String(name === "books"));
-  $("tab-quotes").setAttribute("aria-selected", String(name === "quotes"));
-  if (name === "quotes") refreshQuotes();
+/* Covers: deterministic cloth colours from the title */
+const CLOTH = ["#1d3557", "#2f5d50", "#6b2d3c", "#3d3a6b", "#7a4b1e", "#24505f", "#4a5a2a", "#5a2f5e"];
+function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; }
+function cover(title, author, mini) {
+  const bg = CLOTH[hash(title) % CLOTH.length];
+  return `<div class="cover${mini ? " mini" : ""}" style="background:${bg}" aria-hidden="true"><div class="cover-title">${esc(title)}</div><div class="cover-author">${esc(author || "")}</div></div>`;
 }
-document.querySelectorAll("[data-tab]").forEach(btn => btn.addEventListener("click", () => showTab(btn.dataset.tab)));
+
+/* ---------- Book metadata (title/author from book.json when available) ---------- */
+const meta = {};
+async function bookMeta(stem) {
+  if (meta[stem]) return meta[stem];
+  try {
+    const b = await api(`/api/books/${encodeURIComponent(stem)}`);
+    meta[stem] = { title: b.title || prettyStem(stem), author: b.author || "", hasText: true, chapters: b.chapters };
+  } catch {
+    meta[stem] = { title: prettyStem(stem), author: "", hasText: false };
+  }
+  return meta[stem];
+}
+
+/* ---------- Navigation ---------- */
+let view = "library";
+function go(name) {
+  view = name;
+  for (const v of ["library", "convert", "quotes"]) $("view-" + v).hidden = v !== name;
+  document.querySelectorAll("[data-view]").forEach(b => b.dataset.view === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  if (name === "quotes") refreshQuotes();
+  if (name === "library") { closeDetail(); refreshLibrary(); }
+  if (name === "convert") refreshJobs();
+  history.replaceState(null, "", "#" + name);
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => go(b.dataset.view)));
 
 /* ---------- Player ---------- */
-const player = { stem: "", paths: [], index: 0, bookTitle: "" };
+const audio = $("audio");
+const P = { stem: "", paths: [], index: 0, title: "", author: "" };
 
-function showPlayer() {
+function setPlayerVisible() {
   $("player").hidden = false;
-  document.body.classList.remove("no-player");
+  requestAnimationFrame(() => document.documentElement.style.setProperty("--player-h", $("player").offsetHeight + "px"));
 }
-
-function renderChapterSelect() {
-  $("chapter-select").innerHTML = player.paths.map((path, i) =>
-    `<option value="${i}" ${i === player.index ? "selected" : ""}>${i + 1}. ${esc(chapterName(path))}</option>`
-  ).join("");
+function renderChapterSelects() {
+  const html = P.paths.map((p, i) => `<option value="${i}"${i === P.index ? " selected" : ""}>${i + 1}. ${esc(chapterName(p))}</option>`).join("");
+  $("chapter-select").innerHTML = html;
+  $("chapter-select-m").innerHTML = html;
 }
-
-function loadChapter(stem, paths, index, bookTitle, seekTo = null) {
-  player.stem = stem;
-  player.paths = paths;
-  player.index = index;
-  player.bookTitle = bookTitle || stem;
-  const audio = $("audio");
-  audio.src = filePath(paths[index]);
-  $("now").textContent = `${player.bookTitle} · ${chapterName(paths[index])}`;
-  renderChapterSelect();
-  showPlayer();
-  if (seekTo !== null && seekTo !== undefined) {
-    audio.addEventListener("loadedmetadata", () => { audio.currentTime = seekTo; }, { once: true });
+async function loadChapter(stem, paths, index, { seek = null, autoplay = true } = {}) {
+  const m = await bookMeta(stem);
+  Object.assign(P, { stem, paths, index, title: m.title, author: m.author });
+  audio.src = fileUrl(paths[index]);
+  audio.playbackRate = store.get("speed", 1);
+  $("pl-title").textContent = chapterName(paths[index]);
+  $("pl-sub").textContent = `${m.title}${m.author ? " · " + m.author : ""} · Chapter ${index + 1} of ${paths.length}`;
+  $("pl-cover").innerHTML = cover(m.title, m.author, true);
+  renderChapterSelects();
+  setPlayerVisible();
+  if (seek != null) audio.addEventListener("loadedmetadata", () => { audio.currentTime = Math.min(seek, audio.duration || seek); }, { once: true });
+  if (autoplay) audio.play().catch(() => {});
+  saveProgress();
+  if ("mediaSession" in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: chapterName(paths[index]), artist: m.author, album: m.title });
   }
-  audio.play().catch(() => {});
+  markCurrentChapter();
+}
+function saveProgress() {
+  if (!P.stem) return;
+  const progress = store.get("progress", {});
+  progress[P.stem] = { index: P.index, time: audio.currentTime || 0, paths: P.paths, at: Date.now(), dur: audio.duration || 0 };
+  store.set("progress", progress);
+  store.set("last", P.stem);
+}
+function updatePlayIcon() {
+  const playing = !audio.paused;
+  $("play").innerHTML = `<svg><use href="#i-${playing ? "pause" : "play"}"/></svg>`;
+  $("play").setAttribute("aria-label", playing ? "Pause" : "Play");
+}
+function togglePlay() { if (!P.stem) return; audio.paused ? audio.play().catch(() => {}) : audio.pause(); }
+function skip(sec) { audio.currentTime = Math.max(0, Math.min((audio.duration || 0) - 0.1, audio.currentTime + sec)); }
+function syncSpeedButtons() {
+  const r = store.get("speed", 1);
+  document.querySelectorAll("[data-speed]").forEach(b => b.textContent = r + "x");
 }
 
-$("chapter-select").addEventListener("change", (e) => {
-  loadChapter(player.stem, player.paths, Number(e.target.value), player.bookTitle);
+audio.addEventListener("play", updatePlayIcon);
+audio.addEventListener("pause", () => { updatePlayIcon(); saveProgress(); });
+audio.addEventListener("timeupdate", () => {
+  const d = audio.duration || 0, t = audio.currentTime || 0;
+  if (!seeking) { $("seek").value = d ? Math.round((t / d) * 1000) : 0; }
+  $("seek").style.setProperty("--p", (d ? (t / d) * 100 : 0) + "%");
+  $("pl-time").textContent = `${fmt(t)} / ${fmt(d)}`;
+  if (Date.now() - (saveProgress.last || 0) > 5000) { saveProgress.last = Date.now(); saveProgress(); }
 });
-$("audio").addEventListener("ended", () => {
-  if (player.index + 1 < player.paths.length) {
-    loadChapter(player.stem, player.paths, player.index + 1, player.bookTitle);
-  }
+audio.addEventListener("ended", () => {
+  if (P.index + 1 < P.paths.length) loadChapter(P.stem, P.paths, P.index + 1);
+  else saveProgress();
 });
-$("back15").addEventListener("click", () => {
-  const audio = $("audio");
-  audio.currentTime = Math.max(0, audio.currentTime - 15);
+let seeking = false;
+$("seek").addEventListener("input", (e) => {
+  seeking = true;
+  const d = audio.duration || 0;
+  e.target.style.setProperty("--p", e.target.value / 10 + "%");
+  $("pl-time").textContent = `${fmt((e.target.value / 1000) * d)} / ${fmt(d)}`;
+});
+$("seek").addEventListener("change", (e) => { seeking = false; audio.currentTime = (e.target.value / 1000) * (audio.duration || 0); });
+$("play").addEventListener("click", togglePlay);
+$("back15").addEventListener("click", () => skip(-15));
+$("fwd30").addEventListener("click", () => skip(30));
+for (const id of ["chapter-select", "chapter-select-m"]) $(id).addEventListener("change", (e) => loadChapter(P.stem, P.paths, Number(e.target.value)));
+document.querySelectorAll("[data-speed]").forEach(b => b.addEventListener("click", () => {
+  const cur = store.get("speed", 1);
+  const next = SPEEDS[(SPEEDS.indexOf(cur) + 1) % SPEEDS.length];
+  store.set("speed", next);
+  audio.playbackRate = next;
+  syncSpeedButtons();
+}));
+$("pl-more").addEventListener("click", () => {
+  const open = $("pl-sheet").hidden;
+  $("pl-sheet").hidden = !open;
+  $("pl-more").setAttribute("aria-expanded", String(open));
+  setPlayerVisible();
 });
 $("clip-btn").addEventListener("click", () => openClip());
+if ("mediaSession" in navigator) {
+  navigator.mediaSession.setActionHandler("seekbackward", () => skip(-15));
+  navigator.mediaSession.setActionHandler("seekforward", () => skip(30));
+  navigator.mediaSession.setActionHandler("previoustrack", () => P.index > 0 && loadChapter(P.stem, P.paths, P.index - 1));
+  navigator.mediaSession.setActionHandler("nexttrack", () => P.index + 1 < P.paths.length && loadChapter(P.stem, P.paths, P.index + 1));
+}
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest("input, textarea, select, [contenteditable]") || !P.stem || !$("clip").hidden) return;
+  if (e.key === " " && !e.target.closest("button")) { e.preventDefault(); togglePlay(); }
+  else if (e.key === "ArrowLeft") skip(-15);
+  else if (e.key === "ArrowRight") skip(30);
+});
+window.addEventListener("beforeunload", saveProgress);
+syncSpeedButtons();
 
-/* ---------- Clip panel ---------- */
-let clipState = null; // {stem, number, positionSeconds}
-const chapterCache = {};
+/* ---------- Library ---------- */
+let libraryItems = [];
+let openStem = null;
 
-async function openClip() {
-  if (!player.stem) return;
-  const audio = $("audio");
-  const number = player.index + 1;
-  clipState = { stem: player.stem, number, positionSeconds: audio.currentTime || 0 };
-  $("clip").hidden = false;
-  $("save-quote").hidden = true;
-  $("clip-title").textContent = `${chapterName(player.paths[player.index])} · Clip a quote`;
-  $("clip-text").textContent = "Loading text...";
-  const key = `${player.stem}/${number}`;
-  try {
-    if (!chapterCache[key]) {
-      chapterCache[key] = await api(`/api/books/${encodeURIComponent(player.stem)}/chapters/${number}`);
-    }
-    $("clip-text").textContent = chapterCache[key].text;
-    const duration = audio.duration;
-    if (isFinite(duration) && duration > 0) {
-      // Rough position: the same fraction through the text as through the audio.
-      const fraction = Math.min(1, clipState.positionSeconds / duration);
-      const box = $("clip-text");
-      box.scrollTop = fraction * (box.scrollHeight - box.clientHeight);
-    }
-  } catch (e) {
-    $("clip-text").textContent = "Could not load the text: " + e.message;
+async function refreshLibrary() {
+  try { libraryItems = await api("/api/library"); } catch { return; }
+  await Promise.all(libraryItems.map(i => bookMeta(i.name)));
+  renderResume();
+  if (!libraryItems.length) {
+    $("library").innerHTML = `<div class="empty" style="grid-column:1/-1">No audiobooks yet. <button class="btn sm" data-view-go="convert" style="margin-left:8px">Convert your first book</button></div>`;
+    return;
   }
+  const progress = store.get("progress", {});
+  $("library").innerHTML = libraryItems.map(item => {
+    const m = meta[item.name];
+    const pr = progress[item.name];
+    const state = pr ? `Chapter ${pr.index + 1} of ${item.chapters.length}` : `${item.chapters.length} chapters`;
+    return `<button class="book" data-open="${esc(item.name)}" aria-label="${esc(m.title)}${m.author ? " by " + esc(m.author) : ""}">
+      ${cover(m.title, m.author)}
+      <span class="book-title">${esc(m.title)}</span>
+      <span class="book-meta">${esc(m.author ? m.author + " · " : "")}${esc(state)}</span>
+    </button>`;
+  }).join("");
+  if (openStem) renderDetail(openStem);
 }
 
+function renderResume() {
+  const last = store.get("last", null);
+  const pr = last && store.get("progress", {})[last];
+  const item = last && libraryItems.find(i => i.name === last);
+  if (!pr || !item) { $("resume-slot").innerHTML = ""; return; }
+  const m = meta[last];
+  const total = item.chapters.length;
+  const pct = Math.min(100, ((pr.index + (pr.dur ? pr.time / pr.dur : 0)) / total) * 100);
+  $("resume-slot").innerHTML = `<div class="card resume">
+    ${cover(m.title, m.author)}
+    <div class="resume-body">
+      <div class="eyebrow">Continue listening</div>
+      <div class="resume-title">${esc(m.title)}</div>
+      <div class="resume-sub">${esc(chapterName(item.chapters[pr.index] || ""))} · ${fmt(pr.time)} in</div>
+      <div class="bar" role="progressbar" aria-label="Book progress" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>
+    </div>
+    <button class="btn" data-resume="${esc(last)}"><svg aria-hidden="true"><use href="#i-play"/></svg>Resume</button>
+  </div>`;
+}
+
+function renderDetail(stem) {
+  const item = libraryItems.find(i => i.name === stem);
+  if (!item) return closeDetail();
+  const m = meta[stem];
+  const pr = store.get("progress", {})[stem];
+  $("lib-detail").innerHTML = `<div class="detail">
+    <div>
+      <button class="back-link" data-close-detail><svg width="18" height="18" aria-hidden="true"><use href="#i-left"/></svg>Library</button>
+      <div class="detail-head">
+        <div class="detail-cover">${cover(m.title, m.author)}</div>
+        <div style="min-width:0">
+          <h1>${esc(m.title)}</h1>
+          <p class="lede">${esc(m.author || "Unknown author")} · ${item.chapters.length} chapters${m.hasText ? "" : " · no saved text, clipping unavailable"}</p>
+          <div class="actions">
+            <button class="btn" data-play-book="${esc(stem)}"><svg aria-hidden="true"><use href="#i-play"/></svg>${pr ? "Resume chapter " + (pr.index + 1) : "Play from start"}</button>
+            <a class="btn ghost" href="${esc(fileUrl(item.m4b))}?download=1" download><svg aria-hidden="true"><use href="#i-down"/></svg>Download .m4b</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <h2 style="margin-top:0">Chapters</h2>
+      <ul class="chapters card">${item.chapters.map((p, i) => `<li><button class="chapter" data-play-ch="${i}" data-stem="${esc(stem)}">
+        <span class="num">${i + 1}</span><span class="name">${esc(chapterName(p))}</span>
+        <span class="state">${pr && pr.index === i ? "In progress" : ""}</span>
+        <svg width="18" height="18" aria-hidden="true"><use href="#i-play"/></svg>
+      </button></li>`).join("")}</ul>
+    </div>
+  </div>`;
+  markCurrentChapter();
+}
+function openDetail(stem) {
+  openStem = stem;
+  $("lib-list").hidden = true;
+  $("lib-detail").hidden = false;
+  renderDetail(stem);
+  window.scrollTo(0, 0);
+}
+function closeDetail() { openStem = null; $("lib-list").hidden = false; $("lib-detail").hidden = true; }
+function markCurrentChapter() {
+  document.querySelectorAll(".chapter").forEach(b => b.setAttribute("aria-current", String(b.dataset.stem === P.stem && Number(b.dataset.playCh) === P.index)));
+}
+function resume(stem) {
+  const item = libraryItems.find(i => i.name === stem);
+  if (!item) return;
+  const pr = store.get("progress", {})[stem];
+  loadChapter(stem, item.chapters, pr ? pr.index : 0, { seek: pr ? pr.time : null });
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button, a");
+  if (!t) return;
+  if (t.dataset.open) openDetail(t.dataset.open);
+  else if (t.dataset.resume) resume(t.dataset.resume);
+  else if (t.dataset.playBook) resume(t.dataset.playBook);
+  else if (t.hasAttribute("data-close-detail")) { closeDetail(); refreshLibrary(); }
+  else if (t.dataset.playCh) {
+    const item = libraryItems.find(i => i.name === t.dataset.stem);
+    if (item) loadChapter(item.name, item.chapters, Number(t.dataset.playCh));
+  } else if (t.dataset.viewGo) go(t.dataset.viewGo);
+});
+
+/* ---------- Convert ---------- */
+let pickedFile = null;
+function pick(file) {
+  if (!file) return;
+  if (!/\.(pdf|epub|txt)$/i.test(file.name)) { $("upload-msg").textContent = "Only .pdf, .epub and .txt files are supported."; $("upload-msg").className = "form-msg err"; return; }
+  pickedFile = file;
+  $("picked").hidden = false;
+  $("picked-name").textContent = file.name;
+  $("picked-size").textContent = fmtSize(file.size);
+  $("upload-btn").disabled = false;
+  $("upload-msg").textContent = "";
+}
+function clearPick() { pickedFile = null; $("file").value = ""; $("picked").hidden = true; $("upload-btn").disabled = true; }
+$("file").addEventListener("change", (e) => pick(e.target.files[0]));
+$("picked-clear").addEventListener("click", clearPick);
+const drop = $("drop");
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => pick(e.dataTransfer.files[0]));
+drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
+drop.tabIndex = 0;
+
+$("upload-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!pickedFile) return;
+  const btn = $("upload-btn"), msg = $("upload-msg");
+  const form = new FormData();
+  form.append("file", pickedFile);
+  btn.disabled = true;
+  msg.className = "form-msg";
+  msg.textContent = `Uploading ${pickedFile.name}…`;
+  try {
+    await api("/api/jobs?no_claude=" + $("no-claude").checked, { method: "POST", body: form });
+    msg.textContent = "Uploaded. Progress shows below.";
+    clearPick();
+    refreshJobs();
+  } catch (err) {
+    msg.className = "form-msg err";
+    msg.textContent = "Upload failed: " + err.message;
+    btn.disabled = false;
+  }
+});
+
+function stepState(status) {
+  return { queued: 1, running: 2, awaiting_approval: 2, done: 4, failed: 0, cancelled: 0 }[status] ?? 0;
+}
+function jobCard(job) {
+  const label = STATUS[job.status] || job.status;
+  const n = stepState(job.status);
+  const steps = [0, 1, 2, 3].map(i => `<span class="${i < n ? (job.status === "awaiting_approval" && i === n - 1 ? "wait" : "on") : ""}"></span>`).join("");
+  const log = job.log || [];
+  const last = log[log.length - 1] || "";
+  const question = job.status === "awaiting_approval" && job.question
+    ? `<div class="question"><b>Approve the cleanup cost?</b>${esc(job.question)}</div>
+       <div class="row"><button class="btn" data-approve="${esc(job.id)}" data-yes="true">Approve and continue</button>
+       <button class="btn ghost" data-approve="${esc(job.id)}" data-yes="false">Cancel job</button></div>` : "";
+  const done = job.status === "done" && job.stem
+    ? `<div class="row"><button class="btn sm" data-goto-book="${esc(job.stem)}"><svg aria-hidden="true"><use href="#i-play"/></svg>Listen now</button>
+       ${job.m4b ? `<a class="btn ghost sm" href="${esc(fileUrl(job.m4b))}?download=1" download><svg aria-hidden="true"><use href="#i-down"/></svg>Download .m4b</a>` : ""}</div>` : "";
+  return `<article class="card job${job.status === "awaiting_approval" ? " attention" : ""}">
+    <div class="job-head"><span class="job-name">${esc(job.filename)}</span><span class="pill ${esc(job.status)}">${esc(label)}</span></div>
+    ${ACTIVE.has(job.status) || job.status === "done" ? `<div class="steps" aria-hidden="true">${steps}</div>` : ""}
+    ${job.status !== "awaiting_approval" && last ? `<div class="last-line">${esc(last)}</div>` : ""}
+    ${question}${job.error ? `<div class="err-box">${esc(job.error)}</div>` : ""}${done}
+    ${log.length ? `<details class="log"><summary>Log (${log.length})</summary><pre>${log.map(esc).join("\n")}</pre></details>` : ""}
+  </article>`;
+}
+const openLogs = new Set();
+let lastJobsJson = "";
+let knownDone = null;
+let jobs = [];
+async function refreshJobs() {
+  try { jobs = await api("/api/jobs"); } catch { return; }
+  const active = jobs.filter(j => ACTIVE.has(j.status)).length;
+  document.querySelectorAll("[data-job-count]").forEach(el => { el.hidden = !active; el.textContent = active; });
+  document.querySelectorAll("[data-view=convert]").forEach(b => b.setAttribute("aria-label", active ? `Convert ${active}` : "Convert"));
+  const json = JSON.stringify(jobs);
+  if (json === lastJobsJson) return;
+  const doneIds = jobs.filter(j => j.status === "done").map(j => j.id);
+  const finishedNow = knownDone !== null && doneIds.some(id => !knownDone.has(id));
+  knownDone = new Set(doneIds);
+  lastJobsJson = json;
+  document.querySelectorAll("#jobs details.log").forEach(d => d.open ? openLogs.add(d.dataset.id) : openLogs.delete(d.dataset.id));
+  $("jobs").innerHTML = jobs.length ? jobs.map(jobCard).join("") : `<div class="empty">No jobs yet. Choose a book above to get started.</div>`;
+  $("jobs").querySelectorAll("details.log").forEach((d, i) => { d.dataset.id = jobs[i].id; d.open = openLogs.has(jobs[i].id); });
+  if (finishedNow) { toast("An audiobook is ready"); refreshLibrary(); }
+}
+$("jobs").addEventListener("click", async (e) => {
+  const a = e.target.closest("[data-approve]");
+  const g = e.target.closest("[data-goto-book]");
+  if (g) { go("library"); await refreshLibrary(); openDetail(g.dataset.gotoBook); return; }
+  if (!a) return;
+  a.disabled = true;
+  try { await api(`/api/jobs/${encodeURIComponent(a.dataset.approve)}/approve?yes=${a.dataset.yes}`, { method: "POST" }); }
+  catch (err) { toast(err.message); }
+  refreshJobs();
+});
+
+/* ---------- Clip reader ---------- */
+let clipState = null;
+const chapterCache = {};
+let readerSize = store.get("readerSize", 1.15);
+function applyReaderSize() { $("clip-text").style.setProperty("--rs", readerSize + "rem"); store.set("readerSize", readerSize); }
+$("font-up").addEventListener("click", () => { readerSize = Math.min(1.7, +(readerSize + 0.1).toFixed(2)); applyReaderSize(); });
+$("font-down").addEventListener("click", () => { readerSize = Math.max(0.9, +(readerSize - 0.1).toFixed(2)); applyReaderSize(); });
+applyReaderSize();
+
+let lastFocus = null;
+async function openClip() {
+  if (!P.stem) return;
+  lastFocus = document.activeElement;
+  const number = P.index + 1;
+  clipState = { stem: P.stem, number, positionSeconds: audio.currentTime || 0 };
+  $("clip").hidden = false;
+  $("clip-save").hidden = true;
+  $("clip-hint").hidden = false;
+  $("clip-tags").value = "";
+  $("clip-title").textContent = chapterName(P.paths[P.index]);
+  $("clip-book").textContent = `${P.title} · Chapter ${number} · at ${fmt(clipState.positionSeconds)}`;
+  const box = $("clip-text");
+  box.innerHTML = `<p style="color:var(--muted)">Loading text…</p>`;
+  $("clip-close").focus();
+  const key = `${P.stem}/${number}`;
+  try {
+    chapterCache[key] ||= await api(`/api/books/${encodeURIComponent(P.stem)}/chapters/${number}`);
+    const paras = chapterCache[key].text.split(/\n\s*\n|\n/).map(s => s.trim()).filter(Boolean);
+    box.innerHTML = paras.map(p => `<p>${esc(p)}</p>`).join("");
+    const d = audio.duration;
+    if (isFinite(d) && d > 0) {
+      // Rough position: the same fraction through the text as through the audio.
+      box.scrollTop = Math.min(1, clipState.positionSeconds / d) * (box.scrollHeight - box.clientHeight);
+    }
+  } catch (err) {
+    box.innerHTML = `<p style="color:var(--danger)">${esc(err.message)}</p>`;
+  }
+}
 function closeClip() {
   $("clip").hidden = true;
   window.getSelection().removeAllRanges();
+  if (lastFocus && lastFocus.focus) lastFocus.focus();
 }
 $("clip-close").addEventListener("click", closeClip);
+$("clip").addEventListener("click", (e) => { if (e.target === $("clip")) closeClip(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("clip").hidden) closeClip(); });
 
-function selectedQuoteText() {
-  const box = $("clip-text");
-  const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return "";
-  const range = selection.getRangeAt(0);
-  if (!box.contains(range.commonAncestorContainer)) return "";
-  return selection.toString().trim();
+let selectedText = "";
+function readSelection() {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return "";
+  const r = sel.getRangeAt(0);
+  if (!$("clip-text").contains(r.commonAncestorContainer)) return "";
+  return sel.toString().replace(/\n{3,}/g, "\n\n").trim();
 }
-
 document.addEventListener("selectionchange", () => {
   if ($("clip").hidden) return;
-  const text = selectedQuoteText();
-  $("save-quote").hidden = !text;
-  $("clip-hint").hidden = !!text;
+  const text = readSelection();
+  if (!text) return; // keep the last selection while the user types tags
+  selectedText = text;
+  $("clip-preview").textContent = text;
+  $("clip-save").hidden = false;
+  $("clip-hint").hidden = true;
 });
-
-$("save-quote").addEventListener("click", async () => {
-  const text = selectedQuoteText();
-  if (!text || !clipState) return;
+const parseTags = (s) => [...new Set(s.split(",").map(t => t.trim()).filter(Boolean))];
+async function saveQuote() {
+  if (!selectedText || !clipState) return;
   const btn = $("save-quote");
   btn.disabled = true;
   try {
-    await api("/api/quotes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        book_stem: clipState.stem,
-        chapter_number: clipState.number,
-        text,
-        position_seconds: clipState.positionSeconds,
-        tags: [],
-      }),
-    });
+    await api("/api/quotes", jsonOpts("POST", {
+      book_stem: clipState.stem, chapter_number: clipState.number, text: selectedText,
+      position_seconds: clipState.positionSeconds, tags: parseTags($("clip-tags").value),
+    }));
     toast("Quote saved");
+    selectedText = "";
     window.getSelection().removeAllRanges();
-  } catch (e) {
-    toast("Could not save: " + e.message);
-  } finally {
-    btn.disabled = false;
-  }
+    $("clip-save").hidden = true;
+    $("clip-hint").hidden = false;
+    $("clip-tags").value = "";
+    refreshQuoteCount();
+  } catch (err) { toast("Could not save: " + err.message); }
+  finally { btn.disabled = false; }
+}
+$("save-quote").addEventListener("click", saveQuote);
+$("clip-tags").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.nativeEvent?.isComposing && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); saveQuote(); }
 });
 
-/* ---------- Jobs and library ---------- */
-function jobCard(job) {
-  const label = STATUS_LABEL[job.status] || job.status;
-  let actions = "";
-  if (job.status === "awaiting_approval") {
-    actions = `<div class="actions">
-      <button data-approve="${job.id}" data-yes="true">Approve and continue</button>
-      <button class="secondary" data-approve="${job.id}" data-yes="false">Cancel</button>
-    </div>`;
-  }
-  const question = job.status === "awaiting_approval" && job.question
-    ? `<div class="question">${esc(job.question)}</div>` : "";
-  const error = job.error ? `<div class="error">${esc(job.error)}</div>` : "";
-  let ready = "";
-  if (job.status === "done") {
-    ready = `<p><a href="${filePath(job.m4b)}?download=1">Download audiobook (.m4b)</a></p>` + chaptersHtml(job.chapters);
-  }
-  const log = (job.log || []).slice(-8).map(esc).join("\n");
-  return `<div class="card">
-    <h3>${esc(job.filename)}<span class="badge">${esc(label)}</span></h3>
-    ${question}${error}${actions}${ready}
-    <div class="log">${log}</div>
-  </div>`;
+/* ---------- Quotes ---------- */
+let quotes = [];
+let activeTag = null;
+async function refreshQuoteCount() {
+  try { quotes = await api("/api/quotes?sort=" + encodeURIComponent($("sort").value)); } catch { return; }
+  document.querySelectorAll("[data-quote-count]").forEach(el => { el.hidden = !quotes.length; el.textContent = quotes.length; });
 }
-
-function chaptersHtml(paths) {
-  if (!paths || !paths.length) return "";
-  const stem = paths[0].split("/")[0];
-  return `<div class="chapters">${paths.map((p, i) =>
-    `<button data-play-stem="${esc(stem)}" data-play-index="${i}" data-play-paths="${esc(JSON.stringify(paths))}">&#9654; ${i + 1}. ${esc(chapterName(p))}</button>`
-  ).join("")}</div>`;
+async function refreshQuotes() {
+  try { quotes = await api("/api/quotes?sort=" + encodeURIComponent($("sort").value)); }
+  catch (err) { $("quote-list").innerHTML = `<div class="empty">${esc(err.message)}</div>`; return; }
+  document.querySelectorAll("[data-quote-count]").forEach(el => { el.hidden = !quotes.length; el.textContent = quotes.length; });
+  renderQuotes();
 }
-
-async function refreshJobs() {
-  try {
-    const jobs = await api("/api/jobs");
-    $("jobs").innerHTML = jobs.length ? jobs.map(jobCard).join("") : '<p class="empty">No jobs yet.</p>';
-  } catch (e) { /* keep the last view; the next poll tries again */ }
-}
-
-async function refreshLibrary() {
-  try {
-    const items = await api("/api/library");
-    $("library").innerHTML = items.length
-      ? items.map(item => `<div class="card"><h3>${esc(item.name)}</h3>
-          <p><a href="${filePath(item.m4b)}?download=1">Download audiobook (.m4b)</a></p>
-          ${chaptersHtml(item.chapters)}</div>`).join("")
-      : '<p class="empty">Finished audiobooks appear here.</p>';
-  } catch (e) {}
-}
-
-document.addEventListener("click", async (event) => {
-  const play = event.target.closest("button[data-play-stem]");
-  if (play) {
-    const paths = JSON.parse(play.dataset.playPaths);
-    loadChapter(play.dataset.playStem, paths, Number(play.dataset.playIndex), play.dataset.playStem);
+function renderQuotes() {
+  const tags = [...new Set(quotes.flatMap(q => q.tags))].sort((a, b) => a.localeCompare(b));
+  if (activeTag && !tags.includes(activeTag)) activeTag = null;
+  $("tag-filter").innerHTML = tags.length
+    ? `<button class="tag" data-filter="" aria-pressed="${!activeTag}">All</button>` + tags.map(t => `<button class="tag" data-filter="${esc(t)}" aria-pressed="${t === activeTag}">${esc(t)}</button>`).join("")
+    : "";
+  const q = $("q-search").value.trim().toLowerCase();
+  const list = quotes.filter(x => (!activeTag || x.tags.includes(activeTag)) &&
+    (!q || [x.text, x.book_title, x.author, x.chapter_title].join(" ").toLowerCase().includes(q)));
+  if (!quotes.length) {
+    $("quote-list").innerHTML = `<div class="empty" style="column-span:all">No quotes yet. While a book plays, press Clip and highlight a passage.</div>`;
     return;
   }
-  const approve = event.target.closest("button[data-approve]");
-  if (approve) {
-    approve.disabled = true;
-    try {
-      await api(`/api/jobs/${approve.dataset.approve}/approve?yes=${approve.dataset.yes}`, { method: "POST" });
-    } catch (e) { alert(e.message); }
-    refreshJobs();
-  }
-});
-
-$("upload-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const file = $("file").files[0];
-  if (!file) return;
-  const btn = $("upload-btn");
-  const msg = $("upload-msg");
-  const form = new FormData();
-  form.append("file", file);
-  btn.disabled = true;
-  msg.textContent = "Uploading " + file.name + "...";
-  try {
-    await api("/api/jobs?no_claude=" + ($("no-claude").checked ? "true" : "false"), { method: "POST", body: form });
-    msg.textContent = "Uploaded. It will appear under Jobs.";
-    $("file").value = "";
-    refreshJobs();
-  } catch (e) {
-    msg.textContent = "Upload failed: " + e.message;
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-/* ---------- Quotes tab ---------- */
-let quotesCache = [];
-
-function quoteCard(q) {
-  const chips = q.tags.map(tag =>
-    `<span class="chip">${esc(tag)}<button aria-label="Remove tag" data-remove-tag="${esc(tag)}" data-quote="${q.id}">&times;</button></span>`
-  ).join("");
-  const added = new Date(q.created).toLocaleString();
-  const author = q.author ? ` · ${q.author}` : "";
-  return `<div class="card" data-quote-card="${q.id}">
-    <blockquote>${esc(q.text)}</blockquote>
-    <div class="meta">${esc(q.book_title)}${esc(author)} · Chapter ${q.chapter_number}: ${esc(q.chapter_title)}</div>
-    <div class="meta">Added ${esc(added)}</div>
-    <div class="chips">${chips || '<span class="meta">No tags yet</span>'}</div>
-    <div class="actions">
-      <input type="text" placeholder="Add a tag" data-tag-input="${q.id}" maxlength="40" style="flex:1;min-width:120px">
-      <button class="secondary" data-add-tag="${q.id}">Add tag</button>
+  $("quote-list").innerHTML = list.length ? list.map(x => `<article class="card quote" data-qid="${esc(x.id)}">
+    <blockquote>${esc(x.text)}</blockquote>
+    <cite><b>${esc(x.book_title)}</b>${x.author ? " · " + esc(x.author) : ""}<br>Chapter ${x.chapter_number}: ${esc(x.chapter_title)}${x.position_seconds != null ? " · " + fmt(x.position_seconds) : ""}</cite>
+    <div class="tags">
+      ${x.tags.map(t => `<span class="tag">${esc(t)}<button class="x" data-rm-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">&times;</button></span>`).join("")}
+      <label class="sr-only" for="tag-${esc(x.id)}">Add a tag</label>
+      <input class="tag-add" id="tag-${esc(x.id)}" data-add-tag placeholder="+ tag" maxlength="40">
     </div>
-    <div class="actions">
-      <button class="secondary" data-play-quote="${q.id}">Play this part</button>
-      <button class="secondary danger" data-delete-quote="${q.id}">Delete</button>
+    <div class="row">
+      <button class="btn ghost sm" data-play-quote><svg aria-hidden="true"><use href="#i-play"/></svg>Play this moment</button>
+      <span class="row" style="border:0;padding:0">
+        <button class="icon-btn" data-copy aria-label="Copy quote"><svg><use href="#i-copy"/></svg></button>
+        <button class="icon-btn" data-del aria-label="Delete quote" style="color:var(--danger)"><svg><use href="#i-trash"/></svg></button>
+      </span>
     </div>
-  </div>`;
-}
-
-async function refreshQuotes() {
-  try {
-    quotesCache = await api("/api/quotes?sort=" + encodeURIComponent($("sort").value));
-    $("quote-list").innerHTML = quotesCache.length
-      ? quotesCache.map(quoteCard).join("")
-      : '<p class="empty">No quotes yet. Play a book, press Clip, and highlight a passage to save it.</p>';
-  } catch (e) {
-    $("quote-list").innerHTML = `<p class="error">${esc(e.message)}</p>`;
-  }
+  </article>`).join("") : `<div class="empty" style="column-span:all">No quotes match.</div>`;
 }
 $("sort").addEventListener("change", refreshQuotes);
-
-async function updateTags(quote, tags) {
-  await api(`/api/quotes/${quote.id}/tags`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ tags }),
-  });
-}
-
-$("quote-list").addEventListener("click", async (event) => {
-  const target = event.target;
-  const quote = quotesCache.find(q => q.id === (target.dataset.quote || target.dataset.addTag || target.dataset.playQuote || target.dataset.deleteQuote));
+$("q-search").addEventListener("input", renderQuotes);
+$("tag-filter").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-filter]");
+  if (b) { activeTag = b.dataset.filter || null; renderQuotes(); }
+});
+const setTags = (id, tags) => api(`/api/quotes/${encodeURIComponent(id)}/tags`, jsonOpts("PUT", { tags }));
+$("quote-list").addEventListener("click", async (e) => {
+  const card = e.target.closest("[data-qid]");
+  const b = e.target.closest("button");
+  if (!card || !b) return;
+  const q = quotes.find(x => x.id === card.dataset.qid);
   try {
-    if (target.dataset.addTag) {
-      const input = document.querySelector(`[data-tag-input="${target.dataset.addTag}"]`);
-      const tag = input.value.trim();
-      if (!tag) return;
-      await updateTags(quote, [...quote.tags, tag]);
-      refreshQuotes();
-    } else if (target.dataset.removeTag) {
-      await updateTags(quote, quote.tags.filter(t => t !== target.dataset.removeTag));
-      refreshQuotes();
-    } else if (target.dataset.deleteQuote) {
+    if (b.dataset.rmTag) { await setTags(q.id, q.tags.filter(t => t !== b.dataset.rmTag)); refreshQuotes(); }
+    else if (b.hasAttribute("data-del")) {
       if (!confirm("Delete this quote?")) return;
-      await api(`/api/quotes/${target.dataset.deleteQuote}`, { method: "DELETE" });
+      await api(`/api/quotes/${encodeURIComponent(q.id)}`, { method: "DELETE" });
+      toast("Quote deleted");
       refreshQuotes();
-    } else if (target.dataset.playQuote) {
-      const book = await api(`/api/books/${encodeURIComponent(quote.book_stem)}`);
-      const paths = book.chapters.map(c => c.mp3);
-      const index = quote.chapter_number - 1;
-      loadChapter(quote.book_stem, paths, index, book.title, quote.position_seconds);
+    } else if (b.hasAttribute("data-copy")) {
+      await navigator.clipboard.writeText(`"${q.text}"\n— ${q.book_title}${q.author ? ", " + q.author : ""}`);
+      toast("Copied");
+    } else if (b.hasAttribute("data-play-quote")) {
+      const book = await api(`/api/books/${encodeURIComponent(q.book_stem)}`);
+      loadChapter(q.book_stem, book.chapters.map(c => c.mp3), q.chapter_number - 1, { seek: q.position_seconds });
     }
-  } catch (e) {
-    alert(e.message);
-  }
+  } catch (err) { toast(err.message); }
+});
+$("quote-list").addEventListener("keydown", async (e) => {
+  if (e.key !== "Enter" || !e.target.hasAttribute("data-add-tag") || e.isComposing || e.keyCode === 229) return;
+  const q = quotes.find(x => x.id === e.target.closest("[data-qid]").dataset.qid);
+  const added = parseTags(e.target.value);
+  if (!q || !added.length) return;
+  try { await setTags(q.id, [...new Set([...q.tags, ...added])]); refreshQuotes(); }
+  catch (err) { toast(err.message); }
 });
 
-$("quote-list").addEventListener("keydown", async (event) => {
-  if (event.key !== "Enter" || !event.target.dataset.tagInput) return;
-  const quote = quotesCache.find(q => q.id === event.target.dataset.tagInput);
-  const tag = event.target.value.trim();
-  if (!quote || !tag) return;
-  try {
-    await updateTags(quote, [...quote.tags, tag]);
-    refreshQuotes();
-  } catch (e) { alert(e.message); }
-});
-
+/* ---------- Boot ---------- */
+const initial = (location.hash || "").slice(1);
+go(["library", "convert", "quotes"].includes(initial) ? initial : "library");
 refreshJobs();
-refreshLibrary();
+refreshQuoteCount();
 setInterval(refreshJobs, 3000);
-setInterval(refreshLibrary, 15000);
+setInterval(() => { if (view === "library" && !openStem) refreshLibrary(); }, 15000);
+})();
 </script>
 </body>
 </html>
