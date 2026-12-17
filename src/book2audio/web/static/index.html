@@ -417,9 +417,9 @@
 
 <!-- Clip reader -->
 <div id="clip" hidden>
-  <div class="reader-panel" role="dialog" aria-modal="true" aria-labelledby="clip-title">
+  <div class="reader-panel" role="dialog" aria-modal="true" aria-label="Read along">
     <div class="reader-head">
-      <div class="t"><div id="clip-title"></div><div id="clip-book"></div></div>
+      <div class="t"><div id="clip-book"></div></div>
       <button class="icon-btn" id="font-down" aria-label="Smaller text" style="font-weight:700">A-</button>
       <button class="icon-btn" id="font-up" aria-label="Larger text" style="font-weight:700;font-size:1.1rem">A+</button>
       <div class="sync" role="group" aria-label="Highlight timing">
@@ -1013,7 +1013,6 @@ async function openClip(focus = null) {
   $("clip-save").hidden = true;
   $("clip-hint").hidden = false;
   if (!wasOpen) $("clip-tags").value = "";
-  $("clip-title").textContent = chapterName(P.paths[P.index]);
   $("clip-book").textContent = `${P.title} · Chapter ${number} · at ${fmt(clipState.positionSeconds)}`;
   const box = $("clip-text");
   box.innerHTML = `<p style="color:var(--muted)">Loading text…</p>`;
