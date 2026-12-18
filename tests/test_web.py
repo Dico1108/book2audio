@@ -48,7 +48,7 @@ def test_upload_epub_then_listen_and_download(tmp_path, sample_epub, fake_engine
 
     job = _wait_for(client, job_id, {DONE})
     assert job["m4b"].endswith(".m4b")
-    assert len(job["chapters"]) == 2
+    assert len(job["chapters"]) == 4  # the two chapters plus the opening and end credits
 
     audio = client.get(f"/files/{job['m4b']}")
     assert audio.status_code == 200

@@ -400,6 +400,12 @@
           <label class="switch"><input type="checkbox" id="no-claude" checked>
             <span>Skip Claude cleanup<small>Free and fast. Uses basic cleanup, so headers, page numbers and footnotes may be read aloud.</small></span>
           </label>
+          <label class="switch"><input type="checkbox" id="normalize" checked>
+            <span>Even out the volume<small>One loudness level for the whole book (about −19 LUFS), so chapters don't jump in volume.</small></span>
+          </label>
+          <label class="switch"><input type="checkbox" id="credits" checked>
+            <span>Spoken credits<small>Adds a short opening credit (title, author, narrator) and an end credit as chapters.</small></span>
+          </label>
           <button type="submit" class="btn" id="upload-btn" disabled>Start converting</button>
         </div>
         <div class="form-msg" id="upload-msg" role="status"></div>
@@ -1115,7 +1121,8 @@ $("upload-form").addEventListener("submit", async (e) => {
   msg.textContent = `Uploading ${pickedFile.name}…`;
   try {
     const voice = chosenVoice();
-    await api("/api/jobs?no_claude=" + $("no-claude").checked + "&voice=" + encodeURIComponent(voice), { method: "POST", body: form });
+    const flags = "&normalize=" + $("normalize").checked + "&credits=" + $("credits").checked;
+    await api("/api/jobs?no_claude=" + $("no-claude").checked + "&voice=" + encodeURIComponent(voice) + flags, { method: "POST", body: form });
     msg.textContent = "Uploaded. Progress shows below.";
     clearPick();
     refreshJobs();

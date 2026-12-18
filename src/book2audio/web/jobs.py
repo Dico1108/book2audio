@@ -77,6 +77,7 @@ class JobManager:
         self._input_path: dict[str, Path] = {}
         self._no_claude: dict[str, bool] = {}
         self._voice: dict[str, str] = {}
+        self._options: dict[str, dict[str, bool]] = {}  # per job: normalize and credits
         self._queue: queue.Queue[str] = queue.Queue()
         self._lock = threading.Lock()
         if start_worker:
@@ -85,7 +86,7 @@ class JobManager:
     # ---- public API used by the web routes -------------------------------------------------
 
     def submit(self, original_name: str, data: bytes, no_claude: bool = True,
-               voice: str | None = None) -> Job:
+               voice: str | None = None, normalize: bool = True, credits: bool = True) -> Job:
         suffix = Path(original_name).suffix.lower()
         if suffix not in ALLOWED_SUFFIXES:
             raise ValueError("Only .pdf, .epub and .txt files are supported.")
@@ -108,6 +109,7 @@ class JobManager:
             self._input_path[job_id] = path
             self._no_claude[job_id] = no_claude
             self._voice[job_id] = voice
+            self._options[job_id] = {"normalize": normalize, "credits": credits}
         self._queue.put(job_id)
         return job
 
@@ -183,7 +185,8 @@ class JobManager:
         job.status = RUNNING
         path = self._input_path.pop(job_id)
         opts = replace(self._opts, no_claude=self._no_claude.pop(job_id, True),
-                       voice=self._voice.pop(job_id, self._opts.voice))
+                       voice=self._voice.pop(job_id, self._opts.voice),
+                       **self._options.pop(job_id, {}))
         try:
             m4b = build_audiobook(
                 path, self._engine_once(), opts,

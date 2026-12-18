@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,3 +63,18 @@ def resolve_metadata(book: Book, input_path: Path, voice: str,
             if key in FIELDS and str(value).strip():
                 values[key] = str(value).strip()
     return BookMetadata(**values)
+
+
+def credit_texts(meta: BookMetadata) -> tuple[str, str]:
+    """The sentences spoken as the opening and the closing credits.
+
+    A missing author or narrator leaves that part out. The default narrator "Kokoro – <voice>" is
+    spoken as "Kokoro", so the voice's code name is not read out.
+    """
+    by = f", by {meta.author}" if meta.author else ""
+    narrator = re.sub(r"\s*\u2013\s*\S+$", "", meta.narrator).strip()
+    opening = f"{meta.title}{by}."
+    if narrator:
+        opening += f" Narrated by {narrator}."
+    closing = f"This concludes {meta.title}{by}."
+    return opening, closing

@@ -184,7 +184,7 @@ def test_m4b_has_tags_cover_chapter_pauses_and_chapter_list(sample_epub, fake_en
     cover_file.write_bytes(_png())
     opts = RunOptions(
         pronunciations=tmp_path / "none.txt", work_root=tmp_path / "work", output_root=tmp_path / "output",
-        chapter_pause=2.0, cover=cover_file,
+        chapter_pause=2.0, cover=cover_file, credits=False,
         metadata={"title": "Chosen Title", "narrator": "Test Narrator", "year": "2001"},
     )
     m4b = build_audiobook(sample_epub, fake_engine, opts, lambda q: True, lambda m: None)

@@ -101,10 +101,11 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
 
     @app.post("/api/jobs")
     async def upload(file: UploadFile = File(...), no_claude: bool = True,
-                     voice: str | None = None) -> dict:
+                     voice: str | None = None, normalize: bool = True, credits: bool = True) -> dict:
         data = await file.read()
         try:
-            job = manager.submit(file.filename or "book", data, no_claude=no_claude, voice=voice)
+            job = manager.submit(file.filename or "book", data, no_claude=no_claude, voice=voice,
+                                 normalize=normalize, credits=credits)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return job.to_dict()
