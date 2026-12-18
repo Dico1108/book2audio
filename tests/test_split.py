@@ -44,7 +44,8 @@ def test_long_chapter_is_joined_with_shifted_word_times(tmp_path, monkeypatch):
     text = " ".join(f"Word{i} ends a sentence." for i in range(30))
     book = Book(title="B", author="A", chapters=[Chapter(title="One", text=text)])
     engine = FixedEngine()
-    chapters, words = synthesize_chapters(book, engine, "af_heart", tmp_path / "wav", [], lambda m: None)
+    chapters, words = synthesize_chapters(book, engine, "af_heart", tmp_path / "wav", [], lambda m: None,
+                                          speak_titles=False)
 
     parts = list((tmp_path / "wav" / "parts").glob("*.wav"))
     assert len(parts) == engine.calls and engine.calls > 2

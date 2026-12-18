@@ -11,6 +11,8 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "pymupdf>=1.24",
     "python-dotenv>=1.0",
+    "pillow>=10.1",  # cover art: resizing and generated covers
+    "pyyaml>=6.0",   # optional book.yaml with book details
     "kokoro>=0.9",
     # Kokoro's text front-end imports this; pinned so `uv sync` does not remove it.
     "phonemizer==3.6.0",

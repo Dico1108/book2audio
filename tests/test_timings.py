@@ -53,13 +53,15 @@ class TimedEngine:
 def test_synthesis_saves_word_timings_and_reuses_them(tmp_path):
     book = Book(title="B", author="A", chapters=[Chapter(title="One", text="Hello there")])
     logs: list[str] = []
-    chapters, words = synthesize_chapters(book, TimedEngine(), "af_heart", tmp_path / "wav", [], logs.append)
+    chapters, words = synthesize_chapters(book, TimedEngine(), "af_heart", tmp_path / "wav", [], logs.append,
+                                          speak_titles=False)
     assert [w.text for w in words[0]] == ["Hello", "there"]
     timing_files = list((tmp_path / "wav").glob("*.words.json"))
     assert len(timing_files) == 1
 
     # A second run reuses the saved audio and timings instead of synthesizing again.
-    _, again = synthesize_chapters(book, TimedEngine(), "af_heart", tmp_path / "wav", [], logs.append)
+    _, again = synthesize_chapters(book, TimedEngine(), "af_heart", tmp_path / "wav", [], logs.append,
+                                   speak_titles=False)
     assert [w.text for w in again[0]] == ["Hello", "there"]
     assert any("already done" in line for line in logs)
 

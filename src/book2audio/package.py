@@ -40,16 +40,50 @@ def _run(args: list[str]) -> None:
         raise RuntimeError(f"ffmpeg failed: {result.stderr.strip() or 'unknown error'}")
 
 
-def wav_to_mp3(wav: Path, mp3: Path, title: str, author: str, track: int) -> None:
-    mp3.parent.mkdir(parents=True, exist_ok=True)
+def make_silence(path: Path, seconds: float, sample_rate: int, channels: int = 1) -> Path:
+    """A silent WAV made by ffmpeg (anullsrc), in the same format as the voice, so it joins cleanly.
+
+    The file is created once and reused; its name holds the length, rate and channel count.
+    """
+    if path.exists() and path.stat().st_size > 0:
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    layout = "mono" if channels == 1 else "stereo"
+    tmp = path.with_name(path.stem + ".part.wav")
     _run([
-        "-i", str(wav),
-        "-codec:a", "libmp3lame", "-qscale:a", "4",
-        "-metadata", f"title={title}",
-        "-metadata", f"artist={author}",
-        "-metadata", f"track={track}",
-        str(mp3),
+        "-f", "lavfi", "-i", f"anullsrc=r={sample_rate}:cl={layout}",
+        "-t", f"{seconds:.3f}", "-c:a", "pcm_s16le", str(tmp),
     ])
+    tmp.replace(path)
+    return path
+
+
+def _metadata_args(title: str, album: str, author: str, narrator: str, year: str,
+                   genre: str, description: str) -> list[str]:
+    """ffmpeg -metadata pairs for the tags audiobook apps read."""
+    pairs = {
+        "title": title, "album": album, "artist": author, "album_artist": author,
+        "composer": narrator, "date": year, "genre": genre, "comment": description,
+    }
+    args: list[str] = []
+    for key, value in pairs.items():
+        if value:
+            args += ["-metadata", f"{key}={value}"]
+    return args
+
+
+def wav_to_mp3(wav: Path, mp3: Path, title: str, author: str, track: int, *,
+               album: str = "", narrator: str = "", year: str = "", genre: str = "",
+               description: str = "", cover: Path | None = None) -> None:
+    mp3.parent.mkdir(parents=True, exist_ok=True)
+    args = ["-i", str(wav)]
+    if cover is not None:
+        args += ["-i", str(cover), "-map", "0:a", "-map", "1:v",
+                 "-c:v", "copy", "-disposition:v", "attached_pic"]
+    args += ["-codec:a", "libmp3lame", "-qscale:a", "4"]
+    args += _metadata_args(title, album or title, author, narrator, year, genre, description)
+    args += ["-metadata", f"track={track}", "-id3v2_version", "3", str(mp3)]
+    _run(args)
 
 
 @dataclass
@@ -67,21 +101,40 @@ def _concat_list_line(path: Path) -> str:
     return f"file '{escaped}'"
 
 
-def build_m4b(chapters: list[ChapterAudio], out: Path, work_dir: Path, title: str, author: str) -> None:
-    """Join chapter WAVs into one AAC .m4b with chapter markers and title/author metadata."""
+def build_m4b(chapters: list[ChapterAudio], out: Path, work_dir: Path, title: str, author: str, *,
+              gap_seconds: float = 0.0, narrator: str = "", year: str = "", genre: str = "",
+              description: str = "", cover: Path | None = None) -> None:
+    """Join chapter WAVs into one AAC .m4b with chapter markers, tags and an attached cover.
+
+    gap_seconds of silence go between chapters. The chapter markers are timed from the audio
+    as it is joined, silence included, so each marker lands on its chapter's first word.
+    """
     if not chapters:
         raise ValueError("No chapters to package")
     work_dir.mkdir(parents=True, exist_ok=True)
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    concat_file = work_dir / "concat.txt"
-    concat_file.write_text("\n".join(_concat_list_line(c.wav) for c in chapters) + "\n", encoding="utf-8")
+    first = sf.info(str(chapters[0].wav))
+    gap = None
+    if gap_seconds > 0:
+        gap = make_silence(work_dir / "silence" / f"gap_{int(round(gap_seconds * 1000))}ms_"
+                           f"{first.samplerate}hz_{first.channels}ch.wav",
+                           gap_seconds, first.samplerate, first.channels)
 
-    lines = [";FFMETADATA1", f"title={_escape_meta(title)}", f"artist={_escape_meta(author)}"]
+    concat_lines: list[str] = []
+    lines = [";FFMETADATA1", f"title={_escape_meta(title)}", f"album={_escape_meta(title)}",
+             f"artist={_escape_meta(author)}", f"album_artist={_escape_meta(author)}"]
+    for key, value in (("composer", narrator), ("date", year), ("genre", genre), ("comment", description)):
+        if value:
+            lines.append(f"{key}={_escape_meta(value)}")
     start_ms = 0
-    for chapter in chapters:
+    for index, chapter in enumerate(chapters):
+        if index and gap is not None:
+            concat_lines.append(_concat_list_line(gap))
+            start_ms += int(round(gap_seconds * 1000))
         info = sf.info(str(chapter.wav))
         length_ms = int(round(info.frames / info.samplerate * 1000))
+        concat_lines.append(_concat_list_line(chapter.wav))
         lines += [
             "[CHAPTER]",
             "TIMEBASE=1/1000",
@@ -90,15 +143,18 @@ def build_m4b(chapters: list[ChapterAudio], out: Path, work_dir: Path, title: st
             f"title={_escape_meta(chapter.title)}",
         ]
         start_ms += length_ms
+
+    concat_file = work_dir / "concat.txt"
+    concat_file.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
     meta_file = work_dir / "chapters.ffmetadata"
     meta_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    _run([
-        "-f", "concat", "-safe", "0", "-i", str(concat_file),
-        "-i", str(meta_file),
-        "-map_metadata", "1", "-map_chapters", "1",
-        "-vn", "-c:a", "aac", "-b:a", "96k",
-        "-movflags", "+faststart",
-        "-f", "ipod",
-        str(out),
-    ])
+    args = ["-f", "concat", "-safe", "0", "-i", str(concat_file), "-i", str(meta_file)]
+    if cover is not None:
+        args += ["-i", str(cover)]
+    args += ["-map", "0:a", "-map_metadata", "1", "-map_chapters", "1",
+             "-c:a", "aac", "-b:a", "96k"]
+    if cover is not None:
+        args += ["-map", "2:v", "-c:v", "copy", "-disposition:v", "attached_pic"]
+    args += ["-movflags", "+faststart", "-f", "ipod", str(out)]
+    _run(args)

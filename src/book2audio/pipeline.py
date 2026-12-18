@@ -11,20 +11,24 @@ import re
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
-from . import cleanup_basic, cleanup_claude, extract_epub, extract_pdf
-from .chapters import split_chapters
+from . import cleanup_basic, cleanup_claude, cover, extract_epub, extract_pdf
+from .chapters import split_chapters, take_book_line
 from .detect import InputKind, detect
+from .metadata import BookMetadata, resolve_metadata
 from .models import Book
-from .package import ChapterAudio, build_m4b, check_ffmpeg, wav_to_mp3
+from .package import ChapterAudio, build_m4b, check_ffmpeg, make_silence, wav_to_mp3
 from .pronunciations import apply_pronunciations, load_pronunciations
 from .timings import align_words
 from .tts import SpokenWord, TTSEngine
+
+DEFAULT_CHAPTER_PAUSE = 2.0  # seconds of silence between chapters in the .m4b
+DEFAULT_TITLE_PAUSE = 1.0    # seconds of silence after a spoken chapter title
 
 
 @dataclass
@@ -36,6 +40,12 @@ class RunOptions:
     work_root: Path = Path("work")
     output_root: Path = Path("output")
     chapter_jobs: int = 2  # chapters rendered at the same time; the CPU threads are shared between them
+    speak_titles: bool = True                      # read each chapter title aloud at its start
+    title_pause: float = DEFAULT_TITLE_PAUSE       # silence after a spoken title, seconds
+    chapter_pause: float = DEFAULT_CHAPTER_PAUSE   # silence between chapters in the .m4b, seconds
+    cover: Path | None = None                      # --cover: use this picture for the cover
+    # Book details typed on the command line: title, author, narrator, year, description, genre.
+    metadata: dict[str, str | None] = field(default_factory=dict)
 
 
 def _safe_name(text: str, fallback: str = "book") -> str:
@@ -63,8 +73,10 @@ def extract_book(input_path: Path, kind: InputKind, opts: RunOptions, work: Path
 
     if kind == InputKind.TXT:
         title, author = input_path.stem, ""
+        extra: dict[str, str] = {}
     else:
         title, author = extract_pdf.pdf_metadata(input_path)
+        extra = extract_pdf.pdf_extra_metadata(input_path)
 
     notes: list[str] = []
     if kind == InputKind.PDF_SCANNED:
@@ -97,7 +109,23 @@ def extract_book(input_path: Path, kind: InputKind, opts: RunOptions, work: Path
     if notes:
         log(f"{len(notes)} chunk(s) flagged. See {out / 'review.txt'}")
 
-    return Book(title=title, author=author, chapters=split_chapters(cleaned, title))
+    # Claude may have read the title and author off the title page. The PDF's own metadata wins;
+    # Claude fills in only what is missing (no title, or only the title made from the filename).
+    found, cleaned = take_book_line(cleaned)
+    if found:
+        found_title, found_author = found
+        if found_title and title in {input_path.stem, _filename_title(input_path)}:
+            title = found_title
+        if found_author and not author:
+            author = found_author
+
+    return Book(title=title, author=author, chapters=split_chapters(cleaned, title),
+                year=extra.get("year", ""), description=extra.get("description", ""))
+
+
+def _filename_title(path: Path) -> str:
+    """The title made from a file name, as pdf_metadata() does when a PDF has no title."""
+    return path.stem.replace("_", " ").replace("-", " ").strip()
 
 
 def _read_words(path: Path) -> list[SpokenWord]:
@@ -201,12 +229,13 @@ def format_duration(seconds: float) -> str:
 @dataclass(frozen=True)
 class _Part:
     number: int          # 1-based chapter number
-    part: int            # 0-based part within the chapter
-    parts: int           # how many parts the chapter has
+    part: int            # 0-based part of the body; -1 for the spoken title
+    parts: int           # how many body parts the chapter has
     title: str
     spoken: str          # text after pronunciation rules
     wav: Path
     words_file: Path
+    pause_after: float = 0.0  # silence after this part, seconds (the pause after a spoken title)
 
     @property
     def key(self) -> tuple[int, int]:
@@ -214,7 +243,20 @@ class _Part:
 
     @property
     def label(self) -> str:
+        if self.part < 0:
+            return f"{self.title} (title)"
         return self.title if self.parts == 1 else f"{self.title} (part {self.part + 1} of {self.parts})"
+
+
+def _drop_repeated_title(text: str, title: str) -> str:
+    """Remove a first paragraph that only repeats the chapter title (a heading), so it is not read twice."""
+    def key(value: str) -> str:
+        return re.sub(r"[\W_]+", "", value.lower())
+
+    first, sep, rest = text.partition("\n\n")
+    if sep and key(first) and key(first) == key(title):
+        return rest.lstrip()
+    return text
 
 
 def _render_part(engine: TTSEngine, part: _Part, voice: str,
@@ -257,6 +299,13 @@ def _assemble(parts: list[_Part], wav: Path, words_file: Path) -> list[SpokenWor
         words.extend(SpokenWord(w.text, w.start + offset, w.end + offset) for w in _read_words(part.words_file))
         pieces.append(audio)
         offset += len(audio) / rate
+        if part.pause_after > 0:
+            # Silence from ffmpeg, in the voice's own sample rate, so the join is clean.
+            silence_file = make_silence(wav.parent / "silence" / f"pause_{int(round(part.pause_after * 1000))}ms_"
+                                        f"{rate}hz_1ch.wav", part.pause_after, rate)
+            silence, _ = sf.read(str(silence_file), dtype="float32")
+            pieces.append(silence)
+            offset += len(silence) / rate
     tmp = wav.with_name(wav.name + ".part")
     sf.write(str(tmp), np.concatenate(pieces), rate, format="WAV", subtype="PCM_16")
     tmp.replace(wav)
@@ -322,6 +371,8 @@ def synthesize_chapters(book: Book, engine: TTSEngine, voice: str, wav_dir: Path
                         rules, log: Callable[[str], None], jobs: int = 1,
                         engine_factory: Callable[[], TTSEngine] | None = None,
                         progress: Callable[[dict], None] | None = None,
+                        speak_titles: bool = True,
+                        title_pause: float = DEFAULT_TITLE_PAUSE,
                         ) -> tuple[list[ChapterAudio], list[list[SpokenWord]]]:
     """Generate one WAV per chapter, plus the time each spoken word starts and ends.
 
@@ -341,16 +392,25 @@ def synthesize_chapters(book: Book, engine: TTSEngine, voice: str, wav_dir: Path
     chapter_parts: dict[int, list[_Part]] = {}  # the parts of each chapter, in order
     finals: dict[int, _Part] = {}               # the joined chapter WAV each chapter ends with
     for number, chapter in enumerate(book.chapters, start=1):
-        spoken = apply_pronunciations(f"{chapter.title}.\n\n{chapter.text}", rules)
-        digest = hashlib.sha256(f"{voice}\n{spoken}".encode("utf-8")).hexdigest()[:12]
+        # Each chapter is: [title, then a pause] (if spoken), then the body in parts.
+        body = [p for p in split_for_voicing(apply_pronunciations(_drop_repeated_title(chapter.text, chapter.title),
+                                                                  rules)) if p.strip()]
+        title_part = (apply_pronunciations(f"{chapter.title}.", rules), title_pause) if speak_titles else None
+        all_text = "\n".join(([title_part[0]] if title_part else []) + body)
+        digest = hashlib.sha256(
+            f"{voice}\n{speak_titles}\n{title_pause}\n{all_text}".encode("utf-8")).hexdigest()[:12]
         wav = wav_dir / f"{number:03d}_{digest}.wav"
-        finals[number] = _Part(number, 0, 1, chapter.title, spoken, wav, wav.with_suffix(".words.json"))
-        pieces = split_for_voicing(spoken)
+        finals[number] = _Part(number, 0, 1, chapter.title, all_text, wav, wav.with_suffix(".words.json"))
         chapter_parts[number] = []
-        for index, piece in enumerate(pieces):
+        if title_part is not None:
+            title_wav = parts_dir / f"{digest}_title.wav"
+            chapter_parts[number].append(_Part(number, -1, len(body), chapter.title, title_part[0],
+                                               title_wav, title_wav.with_suffix(".words.json"),
+                                               pause_after=title_part[1]))
+        for index, piece in enumerate(body):
             part_wav = parts_dir / f"{digest}_{index:02d}.wav"
             chapter_parts[number].append(
-                _Part(number, index, len(pieces), chapter.title, piece, part_wav, part_wav.with_suffix(".words.json")))
+                _Part(number, index, len(body), chapter.title, piece, part_wav, part_wav.with_suffix(".words.json")))
 
     def is_saved(part: _Part) -> bool:
         return part.wav.exists() and part.wav.stat().st_size > 0 and part.words_file.exists()
@@ -427,6 +487,23 @@ def synthesize_chapters(book: Book, engine: TTSEngine, voice: str, wav_dir: Path
     return result, all_words
 
 
+def write_chapter_list(work: Path, book: Book, speak_titles: bool) -> Path:
+    """Save the chapters found (number, title, length) as work/<book>/chapters.json, before any voicing."""
+    work.mkdir(parents=True, exist_ok=True)
+    data = {
+        "title": book.title,
+        "author": book.author,
+        "speak_titles": speak_titles,
+        "chapters": [
+            {"number": number, "title": chapter.title, "words": len(chapter.text.split())}
+            for number, chapter in enumerate(book.chapters, start=1)
+        ],
+    }
+    path = work / "chapters.json"
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
+
+
 def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
                     ask: Callable[[str], bool], log: Callable[[str], None],
                     engine_factory: Callable[[], TTSEngine] | None = None,
@@ -443,6 +520,29 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
     book = extract_book(input_path, kind, opts, work, out, ask, log)
     log(f"Book: {book.title}" + (f" by {book.author}" if book.author else "") + f" ({len(book.chapters)} chapters)")
 
+    meta = resolve_metadata(book, input_path, opts.voice, opts.metadata)
+    book.title, book.author = meta.title, meta.author
+    book.narrator, book.year, book.genre, book.description = meta.narrator, meta.year, meta.genre, meta.description
+    log(f"Details: title {meta.title!r}, author {meta.author or '-'}, narrator {meta.narrator}"
+        + (f", year {meta.year}" if meta.year else "") + (f", genre {meta.genre}" if meta.genre else ""))
+
+    list_file = write_chapter_list(work, book, speak_titles=opts.speak_titles)
+    log("Chapters found (check these before the audio is made; saved to " + str(list_file) + "):")
+    for number, chapter in enumerate(book.chapters, start=1):
+        log(f"  {number:>3}. {chapter.title}  ({len(chapter.text.split()):,} words)")
+
+    cover_bytes = cover.find_cover(
+        input_path, meta.title, meta.author,
+        cover_flag=opts.cover,
+        epub_cover=book.cover_image,
+        pdf_first_page=(lambda: extract_pdf.render_pages_png(input_path, [0], dpi=110)[0])
+        if kind in (InputKind.PDF_TEXT, InputKind.PDF_SCANNED) else None,
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    cover_path = out / "cover.jpg"
+    cover_path.write_bytes(cover_bytes)
+    log(f"Cover: {cover_path}")
+
     rules = load_pronunciations(opts.pronunciations)
     if rules:
         log(f"Using {len(rules)} pronunciation rule(s) from {opts.pronunciations}")
@@ -450,6 +550,7 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
     chapters, spoken_words = synthesize_chapters(
         book, engine, opts.voice, work / "wav", rules, log,
         jobs=opts.chapter_jobs, engine_factory=engine_factory, progress=progress,
+        speak_titles=opts.speak_titles, title_pause=opts.title_pause,
     )
     if progress is not None:
         progress({"phase": "packaging"})
@@ -461,14 +562,18 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
     for number, (chapter, audio) in enumerate(zip(book.chapters, chapters), start=1):
         # Always re-encode so an MP3 can never be older than the chapter audio it came from.
         mp3 = chapter_dir / f"{number:02d} - {_safe_title(chapter.title)}.mp3"
-        wav_to_mp3(audio.wav, mp3, chapter.title, book.author, number)
+        wav_to_mp3(audio.wav, mp3, chapter.title, book.author, number,
+                   album=book.title, narrator=book.narrator, year=book.year,
+                   genre=book.genre, description=book.description, cover=cover_path)
         mp3s.append(ChapterAudio(title=chapter.title, wav=audio.wav))
         mp3_names.append(mp3.name)
     log(f"Per-chapter MP3s in {chapter_dir}")
 
     m4b = out / f"{_safe_title(book.title)}.m4b"
     log("Packaging chaptered .m4b...")
-    build_m4b(mp3s, m4b, work, book.title, book.author)
+    build_m4b(mp3s, m4b, work, book.title, book.author,
+              gap_seconds=opts.chapter_pause, narrator=book.narrator, year=book.year,
+              genre=book.genre, description=book.description, cover=cover_path)
     write_book_manifest(out, book, name, m4b.name, mp3_names, page_timings, voice=opts.voice)
     log(f"Done: {m4b}")
     return m4b
