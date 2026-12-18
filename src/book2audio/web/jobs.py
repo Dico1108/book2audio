@@ -215,5 +215,13 @@ class JobManager:
         self._log(job, "Ready to listen.")
 
 
+def _plain_path(path: Path) -> Path:
+    """Resolve a path without Windows' \\\\?\\ long-path prefix, so paths compare equal."""
+    text = str(path.resolve())
+    if text.startswith("\\\\?\\"):
+        text = text[4:]
+    return Path(text)
+
+
 def _relative(path: Path, root: Path) -> str:
-    return path.resolve().relative_to(root.resolve()).as_posix()
+    return _plain_path(path).relative_to(_plain_path(root)).as_posix()
