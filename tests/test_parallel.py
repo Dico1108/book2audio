@@ -50,7 +50,8 @@ def test_parallel_chapters_match_sequential_output(tmp_path):
     for chapter in par_chapters:
         assert chapter.wav.exists() and chapter.wav.stat().st_size > 0
     assert len(list((tmp_path / "par").glob("*.words.json"))) == 3
-    assert sum("done" in line for line in par_logs) == 3
+    # Each chapter is voiced as two parts: its spoken title, then its body.
+    assert sum("done" in line for line in par_logs) == 6
 
 
 def test_parallel_run_resumes_finished_chapters(tmp_path):

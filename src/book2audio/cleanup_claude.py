@@ -36,8 +36,9 @@ Do the following:
 2. Rejoin words that were hyphenated across a line break (for example "exam-" followed by "ple" becomes "example"). Keep hyphens that belong to the word, such as "well-known".
 3. Fix broken ligatures and character-encoding artifacts (for example a ligature character that should be "fi" or "fl", or stray characters left by PDF extraction).
 4. If the text has two columns, output the left column first, then the right column, so the text reads in order.
-5. Put a line containing exactly <<<CHAPTER: Title>>> before the first line of each chapter, using the chapter's title as printed. Use this marker only for real chapter, part, prologue, epilogue, or similar section starts, never for ordinary headings inside a chapter.
+5. Put a line containing exactly <<<CHAPTER: Title>>> before the first line of each chapter, using the chapter's title exactly as printed, including any part heading (for example <<<CHAPTER: Part Two: The Storm>>>). Use this marker only for real chapter, part, prologue, epilogue, introduction, or similar section starts, never for ordinary headings inside a chapter. If a chapter has no printed title you can find, write the marker with nothing after the colon: <<<CHAPTER:>>>.
 6. Keep paragraph breaks. Join lines that were broken only by page or column layout.
+7. If the text includes a title page showing the book's title and author, put one line <<<BOOK: Title | Author>>> as the very first line. If there is no title page, leave this line out.
 
 Never paraphrase, summarize, shorten, translate, or "correct" the author's wording, spelling, punctuation, grammar, or style. Do not add any words, notes, explanations, or commentary of your own. If you are unsure whether something is a page artifact, leave it in.
 

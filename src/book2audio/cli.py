@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from . import __version__
 from .cleanup_claude import CleanupAborted, CleanupError
 from .package import MissingFFmpeg
-from .pipeline import RunOptions, build_audiobook
+from .pipeline import DEFAULT_CHAPTER_PAUSE, DEFAULT_TITLE_PAUSE, RunOptions, build_audiobook
 from .tts import DEFAULT_VOICE, get_engine
 
 app = typer.Typer(
@@ -40,10 +40,28 @@ def main(
     output_dir: Path = typer.Option(Path("output"), "--output-dir", help="Final audio files."),
     chapter_jobs: int = typer.Option(2, "--chapter-jobs", min=1,
                                      help="Chapters to voice at the same time. Each gets an equal share of the CPU cores."),
+    speak_titles: bool = typer.Option(True, "--speak-titles/--no-speak-titles",
+                                      help="Read each chapter title aloud at the start of the chapter."),
+    title_pause: float = typer.Option(DEFAULT_TITLE_PAUSE, "--title-pause", min=0.0,
+                                      help="Seconds of silence after a spoken chapter title."),
+    chapter_pause: float = typer.Option(DEFAULT_CHAPTER_PAUSE, "--chapter-pause", min=0.0,
+                                        help="Seconds of silence between chapters in the .m4b."),
+    cover: Path | None = typer.Option(None, "--cover", exists=True, dir_okay=False, readable=True,
+                                      help="Picture to use as the cover (default: cover.jpg next to the book, "
+                                           "the EPUB's cover, the PDF's first page, or a generated cover)."),
+    title: str | None = typer.Option(None, "--title", help="Book title (overrides the book and book.yaml)."),
+    author: str | None = typer.Option(None, "--author", help="Author (overrides the book and book.yaml)."),
+    narrator: str | None = typer.Option(None, "--narrator", help="Narrator (default: Kokoro and the voice name)."),
+    year: str | None = typer.Option(None, "--year", help="Publication year."),
+    genre: str | None = typer.Option(None, "--genre", help="Genre, e.g. Fiction."),
+    description: str | None = typer.Option(None, "--description", help="Short description of the book."),
     version: bool = typer.Option(False, "--version", callback=_version_callback, is_eager=True,
                                  help="Show the version and exit."),
 ) -> None:
-    """Convert INPUT_FILE into an .m4b audiobook (plus per-chapter MP3s)."""
+    """Convert INPUT_FILE into an .m4b audiobook (plus per-chapter MP3s).
+
+    Book details come from the file, then book.yaml next to the input, then these flags (flags win).
+    """
     load_dotenv()  # reads .env from the current folder, if present
 
     def log(message: str) -> None:
@@ -62,6 +80,12 @@ def main(
         work_root=work_dir,
         output_root=output_dir,
         chapter_jobs=chapter_jobs,
+        speak_titles=speak_titles,
+        title_pause=title_pause,
+        chapter_pause=chapter_pause,
+        cover=cover,
+        metadata={"title": title, "author": author, "narrator": narrator,
+                  "year": year, "genre": genre, "description": description},
     )
     try:
         engine_factory = partial(get_engine, "kokoro")  # picklable, so worker processes can build their own

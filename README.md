@@ -104,10 +104,34 @@ Output goes to `output/<book name>/`:
 ```text
 output/my-book/
   my-book.m4b        <- the audiobook
+  cover.jpg          <- the cover picture (also embedded in the .m4b and MP3s)
   chapters/          <- one MP3 per chapter
   review.txt         <- chunks Claude changed a lot (check these)
 work/my-book/         <- cache and intermediate files (safe to delete when finished)
+  chapters.json      <- the chapters found, saved before any audio is made
 ```
+
+### Chapter titles, pauses and book details
+
+- `--speak-titles` (default) reads each chapter title aloud, then a pause of `--title-pause` seconds (default 1.0). `--no-speak-titles` skips the titles.
+- `--chapter-pause SECONDS` (default 2.0) is the silence between chapters in the `.m4b`.
+- The chapter list is printed before voicing starts, so check the splits there. The same list is in `work/<book>/chapters.json`.
+- Book details come from the file, then from an optional `book.yaml` next to the input, then from flags (flags win). Fields: `title`, `author`, `narrator`, `year`, `genre`, `description`. The narrator defaults to `Kokoro – <voice>`.
+
+```yaml
+# book.yaml, next to the input file
+title: The Long Road
+author: Ada Tester
+year: 1932
+genre: Fiction
+description: A short description of the book.
+```
+
+```bash
+uv run book2audio input/my-book.epub --author "Ada Tester" --cover art/my-cover.png --chapter-pause 3
+```
+
+Cover art is looked for in this order: `--cover FILE`, `cover.jpg` or `cover.png` next to the input, the cover the EPUB declares, the first page of a PDF, and finally a plain generated cover with the title and author.
 
 ### Pronunciations
 

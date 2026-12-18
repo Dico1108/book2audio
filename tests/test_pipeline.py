@@ -31,8 +31,9 @@ def test_epub_to_m4b_with_chapters(sample_epub, fake_engine, tmp_path):
     out_dir = m4b.parent
     mp3s = sorted((out_dir / "chapters").glob("*.mp3"))
     assert [p.name for p in mp3s] == ["01 - Chapter One.mp3", "02 - Chapter Two.mp3"]
-    assert len(fake_engine.calls) == 2
-    assert "Chapter One." in fake_engine.calls[0]
+    # Per chapter: the spoken title, then the body.
+    assert len(fake_engine.calls) == 4
+    assert fake_engine.calls[0] == "Chapter One."
 
 
 @needs_ffmpeg
@@ -58,7 +59,7 @@ def test_interrupted_run_resumes_from_missing_chapter(sample_epub, fake_engine, 
         part.unlink()  # ... before any of its parts were saved
     before = len(fake_engine.calls)
     build_audiobook(sample_epub, fake_engine, opts, lambda q: True, lambda m: None)
-    assert len(fake_engine.calls) == before + 1
+    assert len(fake_engine.calls) == before + 2  # chapter 2's title and body
 
 
 @needs_ffmpeg
