@@ -20,8 +20,9 @@ import soundfile as sf
 from . import cleanup_basic, cleanup_claude, cover, extract_epub, extract_pdf
 from .chapters import split_chapters, take_book_line
 from .detect import InputKind, detect
-from .metadata import BookMetadata, resolve_metadata
-from .models import Book
+from . import loudness
+from .metadata import BookMetadata, credit_texts, resolve_metadata
+from .models import Book, Chapter
 from .package import ChapterAudio, build_m4b, check_ffmpeg, make_silence, wav_to_mp3
 from .pronunciations import apply_pronunciations, load_pronunciations
 from .timings import align_words
@@ -44,6 +45,8 @@ class RunOptions:
     title_pause: float = DEFAULT_TITLE_PAUSE       # silence after a spoken title, seconds
     chapter_pause: float = DEFAULT_CHAPTER_PAUSE   # silence between chapters in the .m4b, seconds
     cover: Path | None = None                      # --cover: use this picture for the cover
+    normalize: bool = True                         # one loudness level for the whole book
+    credits: bool = True                           # spoken opening and end credit chapters
     # Book details typed on the command line: title, author, narrator, year, description, genre.
     metadata: dict[str, str | None] = field(default_factory=dict)
 
@@ -526,6 +529,11 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
     log(f"Details: title {meta.title!r}, author {meta.author or '-'}, narrator {meta.narrator}"
         + (f", year {meta.year}" if meta.year else "") + (f", genre {meta.genre}" if meta.genre else ""))
 
+    if opts.credits:
+        opening, closing = credit_texts(meta)
+        book.chapters.insert(0, Chapter(title="Opening Credits", text=opening))
+        book.chapters.append(Chapter(title="End Credits", text=closing))
+
     list_file = write_chapter_list(work, book, speak_titles=opts.speak_titles)
     log("Chapters found (check these before the audio is made; saved to " + str(list_file) + "):")
     for number, chapter in enumerate(book.chapters, start=1):
@@ -554,6 +562,9 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
     )
     if progress is not None:
         progress({"phase": "packaging"})
+    if opts.normalize and chapters:
+        normalized = loudness.normalize_book([c.wav for c in chapters], work, log)
+        chapters = [ChapterAudio(title=c.title, wav=w) for c, w in zip(chapters, normalized)]
     page_timings = [align_words(c.text.split(), words) for c, words in zip(book.chapters, spoken_words)]
 
     chapter_dir = out / "chapters"

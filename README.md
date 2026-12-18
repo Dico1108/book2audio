@@ -3,9 +3,9 @@
 Turn an EPUB, PDF or TXT book into an audiobook, using a free text-to-speech voice that runs on your own computer ([Kokoro](https://github.com/hexgrad/kokoro)).
 
 - **EPUB**: read directly, chapters follow the book's table of contents. No API calls.
-- **Text PDF / TXT**: text is cleaned with Claude (`claude-haiku-5-5`) to remove page numbers, running headers, footnote markers, hyphenation breaks and ligature errors. Claude never rewrites the author's words, and any chunk whose word count changes by more than 3% is flagged in `review.txt`.
-- **Scanned PDF**: pages are sent as images to Claude, which transcribes and cleans them.
-- **Output**: one `.m4b` audiobook with chapter markers and title/author tags, plus one MP3 per chapter.
+- **Text PDF / TXT**: by default a free basic cleanup removes page numbers and footnote markers and rejoins hyphenated words. Add `--with-claude` and Claude (`claude-haiku-5-5`) cleans the text instead: it also removes running headers and footers and fixes two-column order. Claude never rewrites the author's words, and any chunk whose word count changes by more than 3% is flagged in `review.txt`.
+- **Scanned PDF**: needs `--with-claude`. Pages are sent as images to Claude, which transcribes and cleans them.
+- **Output**: one `.m4b` audiobook with chapter markers, tags and cover art, plus one MP3 per chapter. The whole book is evened out to one loudness level, and optional spoken opening and end credits are added.
 
 Use it only for books you own, for personal use.
 
@@ -62,7 +62,7 @@ On the first real run, Kokoro also downloads its voice model (around 300 MB) fro
 
 ### Anthropic API key and a spend limit
 
-Only EPUB files and `--no-claude` runs work without a key. For PDF/TXT cleanup and scanned PDFs you need one:
+Without `--with-claude`, nothing needs a key: EPUB files and PDF/TXT files with the basic cleanup. `--with-claude` and scanned PDFs need one:
 
 1. Sign in at [console.anthropic.com](https://console.anthropic.com). The Console is separate from the claude.ai chat subscription.
 2. Create an API key under **API Keys**. Copy it once. You can't view it again.
@@ -72,30 +72,51 @@ Only EPUB files and `--no-claude` runs work without a key. For PDF/TXT cleanup a
 ## Usage
 
 ```text
-book2audio path/to/book.(epub|pdf|txt) [--voice NAME] [--no-claude] [--batch] [--yes]
+book2audio path/to/book.(epub|pdf|txt) [--voice NAME] [--with-claude] [--batch] [--yes] [options]
 ```
+
+Claude is off by default. Only `--with-claude` makes API calls.
 
 Examples:
 
 ```bash
-# EPUB: no API calls at all
+# EPUB, PDF or TXT with the free basic cleanup: no API calls
 uv run book2audio input/my-book.epub
 
-# Text PDF: Claude cleans it up. You are shown an estimate and asked to confirm
-uv run book2audio input/my-essay.pdf
+# Text PDF with Claude cleanup. You are shown an estimate and asked to confirm
+uv run book2audio input/my-essay.pdf --with-claude
 
 # Same, but skip the confirmation prompt
-uv run book2audio input/my-essay.pdf --yes
+uv run book2audio input/my-essay.pdf --with-claude --yes
 
 # Use a British voice
 uv run book2audio input/my-book.epub --voice bm_george
 
 # Half-price cleanup via the Message Batches API (slower, may take hours)
-uv run book2audio input/my-book.pdf --batch
+uv run book2audio input/my-book.pdf --with-claude --batch
 
-# No Claude at all: basic regex cleanup, works offline
-uv run book2audio input/my-book.txt --no-claude
+# Scanned PDF: Claude transcribes the page images
+uv run book2audio input/my-scan.pdf --with-claude
 ```
+
+All options (`uv run book2audio --help` shows the same list):
+
+| Option | Default | What it does |
+|---|---|---|
+| `--voice NAME` | `bf_emma` | Kokoro voice, e.g. `bm_lewis`, `bm_george` |
+| `--with-claude` / `--no-claude` | off | Use Claude for PDF/TXT cleanup |
+| `--batch` | off | Message Batches API for Claude cleanup (half price, slower) |
+| `--yes`, `-y` | off | Skip the confirmation before paid Claude calls |
+| `--pronunciations FILE` | `pronunciations.txt` | Spoken forms for names and odd words |
+| `--speak-titles` / `--no-speak-titles` | on | Read each chapter title aloud |
+| `--title-pause SECONDS` | 1.0 | Silence after a spoken title |
+| `--chapter-pause SECONDS` | 2.0 | Silence between chapters |
+| `--normalize` / `--no-normalize` | on | One loudness level for the whole book |
+| `--credits` / `--no-credits` | on | Spoken opening and end credits |
+| `--cover FILE` | see below | Cover picture |
+| `--title`, `--author`, `--narrator`, `--year`, `--genre`, `--description` | from the book | Book details (override `book.yaml`) |
+| `--chapter-jobs N` | 2 | Chapters voiced at the same time |
+| `--work-dir`, `--output-dir` | `work`, `output` | Where cache and results go |
 
 On Windows PowerShell, the same commands work as written.
 
@@ -133,6 +154,11 @@ uv run book2audio input/my-book.epub --author "Ada Tester" --cover art/my-cover.
 
 Cover art is looked for in this order: `--cover FILE`, `cover.jpg` or `cover.png` next to the input, the cover the EPUB declares, the first page of a PDF, and finally a plain generated cover with the title and author.
 
+### Volume and spoken credits
+
+- `--normalize` (default) measures the whole book once and applies one gain to every chapter, aiming at -19 LUFS with peaks under -3 dBTP. The gain is linear, so the voice's own dynamics are kept, and no chapter length or chapter marker moves. The MP3s get the same gain as the M4B. Turn it off with `--no-normalize`.
+- `--credits` (default) adds two short chapters: **Opening Credits** ("Title, by Author. Narrated by Kokoro.") and **End Credits** ("This concludes Title, by Author."). A missing author is left out. They are normal chapters, so they appear in `chapters.json`, the M4B, the MP3s and the reader. Use `--no-credits` for none.
+
 ### Pronunciations
 
 Create a `pronunciations.txt` in the project folder, one entry per line:
@@ -164,9 +190,11 @@ The web app runs on your laptop. Upload a book in the browser, approve the Claud
 2. Start the server:
 
    ```powershell
-   $env:UV_PROJECT_ENVIRONMENT = "C:\Users\contr\.venvs\book2audio"
+   $env:UV_PROJECT_ENVIRONMENT = "C:\Users\<you>\.venvs\book2audio"
    uv run book2audio-web --host 0.0.0.0 --port 8000
    ```
+
+   The first line tells `uv` to use a virtual environment kept in a folder of your choice, outside the project, instead of creating `.venv` inside it. Use the folder where you installed the tools, or leave the line out to use the default `.venv` in the project.
 
    It prints two addresses. On the laptop, open `http://127.0.0.1:8000`. On your phone (same Wi-Fi), open the `http://<laptop-ip>:8000` address it prints.
 
@@ -176,7 +204,16 @@ The web app runs on your laptop. Upload a book in the browser, approve the Claud
 
 Use `--host 127.0.0.1` to keep it on the laptop only; no password is needed then. The server refuses to start on the network without `WEB_PASSWORD`.
 
-How a job works: upload a PDF, EPUB or TXT. The job waits in the queue, then runs one book at a time. A PDF or TXT that goes to Claude pauses and shows the cost estimate; press **Approve and continue** or **Cancel**. Tick **Skip Claude cleanup** for a free, basic run. When it's done, the page shows the chapters to play and a download link for the `.m4b`.
+### Web app features
+
+- **Library and resume:** finished books are listed with their cover. Your place in each book is saved, so you pick up where you stopped.
+- **Read-along reader:** the text is highlighted word by word as the voice reads it. You can jump to any word.
+- **Saved quotes:** select text in a book to save it as a quote, with tags.
+- **Voice picker:** listen to a sample of each voice, and pick a blend of two voices of the same accent and gender.
+- **Themes:** colour family, swatch and light or dark mode, chosen in the page.
+- **Parallel conversion with ETA:** chapters are voiced at the same time, and the page shows progress and a time estimate.
+
+How a job works: upload a PDF, EPUB or TXT. The job waits in the queue, then runs one book at a time. A PDF or TXT with **Skip Claude cleanup** ticked (the default) is free. Untick it to send the text to Claude; a run that goes to Claude pauses and shows the cost estimate, and you press **Approve and continue** or **Cancel**. Also choose **Even out the volume** and **Spoken credits** (both on by default). When it's done, the page shows the chapters to play and a download link for the `.m4b`.
 
 Notes:
 - Jobs are kept in memory. Finished audiobooks stay in `output/` and show up in the Library after a restart, but a job still running when you stop the server is lost.
@@ -189,7 +226,7 @@ These are estimates. They depend on the book and on current prices, which the to
 
 - **Text PDF or TXT (Claude cleanup):** Haiku 5.5 is $0.10 per million input tokens and $0.50 per million output tokens. A 300-page text book is roughly 250,000 tokens, so expect about **$0.10–0.20**. `--batch` halves that.
 - **Scanned PDF:** images cost more input tokens per page, so expect about **$0.20–0.40** for a 300-page scan.
-- **EPUB, `--no-claude`, and all voice generation:** free. Kokoro runs locally, but it is CPU-heavy. A long book can take a while without a GPU.
+- **EPUB, basic cleanup, and all voice generation:** free. Kokoro runs locally, but it is CPU-heavy. A long book can take a while without a GPU.
 
 The estimate printed before each run is the real number to go by.
 
@@ -205,23 +242,35 @@ The tests generate their own sample EPUB and PDFs and use a fake voice engine, s
 
 ```text
 src/book2audio/
+  __main__.py         runs the command line tool (python -m book2audio)
   cli.py              command-line entry point (typer)
-  pipeline.py         the steps, in order
+  pipeline.py         the steps, in order: extract, metadata, credits, voice, normalize, package
   detect.py           EPUB / text PDF / scanned PDF / TXT detection
-  extract_epub.py     EPUB chapters via the table of contents
+  extract_epub.py     EPUB chapters via the table of contents, plus EPUB details and cover
   extract_pdf.py      PDF text, metadata and page images
   cleanup_claude.py   Claude cleanup, cache, batch mode, cost estimate, word-count check
-  cleanup_basic.py    regex cleanup for --no-claude
+  cleanup_basic.py    free regex cleanup (the default)
   chunking.py         sentence-safe chunking for Claude
-  chapters.py         chapter markers and word counts
+  chapters.py         chapter markers, word counts and the chapter list
+  models.py           Book and Chapter
+  metadata.py         book details (file, book.yaml, flags) and the credit sentences
+  book_details.py     edited title, author and colour for the library
+  cover.py            cover art: lookup, generated covers, 1400 px square JPEG
+  loudness.py         whole-book loudness measurement and gain (ffmpeg loudnorm)
   tts.py              TTS interface and Kokoro engine (Piper can be added here)
+  voices.py           voice list, samples and blends
+  timings.py          word timings for the read-along reader
   pronunciations.py   pronunciations.txt handling
-  package.py          ffmpeg: MP3s and the chaptered .m4b
+  package.py          ffmpeg: silence, MP3s and the chaptered .m4b with tags and cover
+  progress.py         progress and time estimate while voicing
+  quotes.py           saved quotes, in quotes.json
+  web/                web app: app.py (routes), jobs.py (queue), server.py (book2audio-web),
+                      static/index.html (the page)
 tests/                pytest suite
 ```
 
 ## Troubleshooting
 
 - **`ffmpeg was not found`**: install it (see Setup) and open a new terminal.
-- **`No ANTHROPIC_API_KEY found`**: check that `.env` is in the project folder and the key is on the `ANTHROPIC_API_KEY=` line. Or run with `--no-claude`.
+- **`No ANTHROPIC_API_KEY found`**: check that `.env` is in the project folder and the key is on the `ANTHROPIC_API_KEY=` line. Or leave out `--with-claude` to use the free basic cleanup.
 - **A chunk is flagged in `review.txt`**: open the matching section of the original book and compare it with `work/<book>/cleaned.txt`.

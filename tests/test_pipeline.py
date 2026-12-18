@@ -17,7 +17,7 @@ def _opts(tmp_path: Path, **kw) -> RunOptions:
         pronunciations=tmp_path / "none.txt",
         work_root=tmp_path / "work",
         output_root=tmp_path / "output",
-        **kw,
+        **{"credits": False, **kw},  # credit chapters have their own tests; these check the book's chapters
     )
 
 
