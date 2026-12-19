@@ -154,6 +154,8 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
                 "name": folder.name,
                 "m4b": _relative(m4bs[0], output_root),
                 "chapters": [_relative(c, output_root) for c in chapters],
+                # When the audiobook was finished: used for "date added" sorting.
+                "added": int(m4bs[0].stat().st_mtime),
             })
         return items
 

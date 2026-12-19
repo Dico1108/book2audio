@@ -105,6 +105,16 @@
   .book:hover .cover { transform: translateY(-2px); box-shadow: 0 10px 22px -10px rgba(10,20,40,.45); }
   .book-title { font-weight: 650; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .book-meta { color: var(--muted); font-size: .82rem; margin-top: -4px; }
+  /* Progress: red at the start, green at the end. The grey part on the right is what is still to hear. */
+  .gbar { display: block; position: relative; height: 6px; border-radius: 3px; overflow: hidden; background: linear-gradient(90deg, #d64545 0%, #e8a33d 50%, #2fa84f 100%); margin-top: 2px; }
+  .gbar > span { position: absolute; top: 0; right: 0; bottom: 0; background: var(--line); }
+  .controls-row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 4px 0 16px; font-size: .9rem; color: var(--muted); }
+  .controls-row label { display: inline-flex; align-items: center; gap: 6px; }
+  .controls-row select { font: inherit; min-height: 40px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 4px 8px; max-width: 100%; }
+  /* Finished books: gold ring, a gold "Finished" band on the cover, and a muted cover. */
+  .book-card.done .cover { box-shadow: 0 0 0 3px #d4a017, 0 4px 12px -6px rgba(10,20,40,.4); filter: saturate(.55); }
+  .book-card.done .cover::before { content: "✓ Finished"; position: absolute; left: 0; right: 0; bottom: 0; top: auto; width: auto; box-shadow: none; padding: 5px 4px; background: #d4a017; color: #1b1400; font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; text-align: center; }
+  .book-card.done .book-title::after { content: " ✓"; color: #b8860b; }
 
   /* Generated cover: a cloth-bound spine look from the title hash */
   .cover { aspect-ratio: 2 / 3; width: 100%; border-radius: 4px 8px 8px 4px; position: relative; overflow: hidden; color: #fff; display: flex; flex-direction: column; justify-content: space-between; padding: 12% 12% 10% 18%; transition: transform .2s, box-shadow .2s; box-shadow: 0 4px 12px -6px rgba(10,20,40,.4); }
@@ -324,6 +334,21 @@
         <p class="lede">Every finished audiobook, ready to play, read along with, or download.</p>
         <div id="resume-slot"></div>
         <h2>All books</h2>
+        <div class="controls-row">
+          <label>Sort
+            <select id="lib-sort">
+              <option value="default">Default (finished last)</option>
+              <option value="title">Title A–Z</option>
+              <option value="author">Author A–Z</option>
+              <option value="added-new">Date added, newest first</option>
+              <option value="added-old">Date added, oldest first</option>
+              <option value="progress">Progress, most first</option>
+            </select>
+          </label>
+          <label>Author
+            <select id="lib-author"><option value="">All authors</option></select>
+          </label>
+        </div>
         <div id="library" class="grid"></div>
       </div>
       <div id="lib-detail" hidden></div>
@@ -797,27 +822,89 @@ async function refreshLibrary() {
   try { libraryItems = await api("/api/library"); } catch { return; }
   await Promise.all(libraryItems.map(i => bookMeta(i.name)));
   renderResume();
+  renderLibraryGrid();
+  if (openStem) renderDetail(openStem);
+}
+
+// How far through a book: chapters finished plus the share of the current one, as a percent.
+function bookPercent(item, pr) {
+  if (!pr || !item.chapters.length) return 0;
+  return Math.min(100, ((pr.index + (pr.dur ? pr.time / pr.dur : 0)) / item.chapters.length) * 100);
+}
+
+// Finished: on the last chapter and within 10 seconds of its end. Same rule as "Continue listening".
+function bookFinished(item, pr) {
+  return !!(pr && item.chapters.length && pr.index >= item.chapters.length - 1 && pr.dur && pr.time >= pr.dur - 10);
+}
+
+// The sort and author choices, kept between visits.
+function libView() {
+  return { sort: "default", author: "", ...store.get("libView", {}) };
+}
+
+// Default: unfinished books in library order, finished books last. Other sorts put finished books in their normal place.
+function sortedBooks(progress) {
+  const { sort, author } = libView();
+  const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
+  const rows = libraryItems.map(item => {
+    const m = meta[item.name];
+    const pr = progress[item.name];
+    return { item, m, pr, title: m.title || item.name, author: m.author || "", added: item.added || 0,
+      pct: bookPercent(item, pr), done: bookFinished(item, pr) };
+  }).filter(r => !author || r.author === author);
+  const order = {
+    title: byTitle,
+    author: (a, b) => a.author.localeCompare(b.author, undefined, { sensitivity: "base" }) || byTitle(a, b),
+    "added-new": (a, b) => b.added - a.added || byTitle(a, b),
+    "added-old": (a, b) => a.added - b.added || byTitle(a, b),
+    progress: (a, b) => b.pct - a.pct || byTitle(a, b),
+  }[sort];
+  if (order) rows.sort(order);
+  else rows.sort((a, b) => Number(a.done) - Number(b.done));  // stable: library order kept within each group
+  return rows;
+}
+
+function renderLibraryGrid() {
   if (!libraryItems.length) {
     $("library").innerHTML = `<div class="empty" style="grid-column:1/-1">No audiobooks yet. <button class="btn sm" data-view-go="convert" style="margin-left:8px">Convert your first book</button></div>`;
+    $("lib-author").innerHTML = `<option value="">All authors</option>`;
     return;
   }
   const progress = store.get("progress", {});
-  $("library").innerHTML = libraryItems.map(item => {
-    const m = meta[item.name];
-    const pr = progress[item.name];
-    const state = pr ? `Chapter ${pr.index + 1} of ${item.chapters.length}` : `${item.chapters.length} chapters`;
-    return `<div class="book-card">
-      <button class="book" data-open="${esc(item.name)}" aria-label="${esc(m.title)}${m.author ? " by " + esc(m.author) : ""}">
+  // Author choices come from all books, so filtering one author keeps the others in the list.
+  const authors = [...new Set(libraryItems.map(i => meta[i.name]?.author).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const chosen = libView();
+  if (chosen.author && !authors.includes(chosen.author)) { store.set("libView", { ...chosen, author: "" }); chosen.author = ""; }
+  $("lib-author").innerHTML = `<option value="">All authors</option>` +
+    authors.map(a => `<option value="${esc(a)}"${a === chosen.author ? " selected" : ""}>${esc(a)}</option>`).join("");
+  $("lib-sort").value = chosen.sort;
+
+  const rows = sortedBooks(progress);
+  $("library").innerHTML = rows.length ? rows.map(({ item, m, pr, pct, done }) => {
+    const n = item.chapters.length;
+    const where = done ? "Finished" : pr ? `${Math.round(pct)}% · Chapter ${pr.index + 1} of ${n}` : `Not started · ${n} chapters`;
+    return `<div class="book-card${done ? " done" : ""}">
+      <button class="book" data-open="${esc(item.name)}" aria-label="${esc(m.title)}${m.author ? " by " + esc(m.author) : ""}, ${done ? "finished" : Math.round(pct) + " percent heard"}">
         ${cover(m.title, m.author, false, m.color)}
         <span class="book-title">${esc(m.title)}</span>
-        <span class="book-meta">${esc(m.author ? m.author + " · " : "")}${esc(state)}</span>
+        <span class="book-meta">${esc(m.author ? m.author + " · " : "")}${esc(where)}</span>
+        <span class="gbar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><span style="width:${100 - pct}%"></span></span>
       </button>
       <button class="book-read" data-read="${esc(item.name)}" aria-label="Read along with ${esc(m.title)}">Read</button>
       <button class="book-del" data-delete="${esc(item.name)}" aria-label="Delete ${esc(m.title)}" title="Delete">&times;</button>
     </div>`;
-  }).join("");
-  if (openStem) renderDetail(openStem);
+  }).join("") : `<div class="empty" style="grid-column:1/-1">No books by this author.</div>`;
 }
+
+$("lib-sort").addEventListener("change", (e) => {
+  store.set("libView", { ...libView(), sort: e.target.value });
+  renderLibraryGrid();
+});
+$("lib-author").addEventListener("change", (e) => {
+  store.set("libView", { ...libView(), author: e.target.value });
+  renderLibraryGrid();
+});
 
 // Delete a book's audio and text after a confirm step. Saved quotes are kept.
 async function deleteBook(stem) {
