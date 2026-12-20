@@ -153,10 +153,18 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
             chapters = sorted(chapter_dir.glob("*.mp3")) if chapter_dir.exists() else []
             # When the audiobook was finished: used for "date added" sorting.
             dated = m4bs[0] if m4bs else folder / "book.json"
+            # The chapter count from book.json, so a book with its MP3s removed keeps its progress.
+            count = len(chapters)
+            if (folder / "book.json").is_file():
+                try:
+                    count = len(json.loads((folder / "book.json").read_text(encoding="utf-8")).get("chapters", [])) or count
+                except (OSError, ValueError):
+                    pass
             items.append({
                 "name": folder.name,
                 "m4b": _relative(m4bs[0], output_root) if m4bs else None,
                 "chapters": [_relative(c, output_root) for c in chapters],
+                "chapter_count": count,
                 "added": int(dated.stat().st_mtime),
             })
         return items

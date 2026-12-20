@@ -841,15 +841,18 @@ async function refreshLibrary() {
   if (openStem) renderDetail(openStem);
 }
 
+// Chapter count: from book.json, so it holds even when a book's chapter MP3s are deleted.
+const chapterCount = (item) => item.chapter_count ?? chapterCount(item);
+
 // How far through a book: chapters finished plus the share of the current one, as a percent.
 function bookPercent(item, pr) {
-  if (!pr || !item.chapters.length) return 0;
-  return Math.min(100, ((pr.index + (pr.dur ? pr.time / pr.dur : 0)) / item.chapters.length) * 100);
+  if (!pr || !chapterCount(item)) return 0;
+  return Math.min(100, ((pr.index + (pr.dur ? pr.time / pr.dur : 0)) / chapterCount(item)) * 100);
 }
 
 // Finished: on the last chapter and within 10 seconds of its end. Same rule as "Continue listening".
 function bookFinished(item, pr) {
-  return !!(pr && item.chapters.length && pr.index >= item.chapters.length - 1 && pr.dur && pr.time >= pr.dur - 10);
+  return !!(pr && chapterCount(item) && pr.index >= chapterCount(item) - 1 && pr.dur && pr.time >= pr.dur - 10);
 }
 
 // The sort and author choices, kept between visits.
@@ -897,7 +900,7 @@ function renderLibraryGrid() {
 
   const rows = sortedBooks(progress);
   $("library").innerHTML = rows.length ? rows.map(({ item, m, pr, pct, done }) => {
-    const n = item.chapters.length;
+    const n = chapterCount(item);
     const where = done ? "Finished" : pr ? `${Math.round(pct)}% · Chapter ${pr.index + 1} of ${n}` : `Not started · ${n} chapters`;
     return `<div class="book-card${done ? " done" : ""}">
       <button class="book" data-open="${esc(item.name)}" aria-label="${esc(m.title)}${m.author ? " by " + esc(m.author) : ""}, ${done ? "finished" : Math.round(pct) + " percent heard"}">
@@ -943,7 +946,7 @@ function renderResume() {
     .map(([stem, pr]) => ({ stem, pr, item: libraryItems.find(i => i.name === stem) }))
     .filter(({ pr, item }) => {
       if (!item || !pr) return false;
-      const lastChapter = pr.index >= item.chapters.length - 1;
+      const lastChapter = pr.index >= chapterCount(item) - 1;
       const finished = lastChapter && pr.dur && pr.time >= pr.dur - 10;
       return !finished && (pr.time > 5 || pr.index > 0);
     })
@@ -952,7 +955,7 @@ function renderResume() {
   if (!started.length) { $("resume-slot").innerHTML = ""; return; }
   $("resume-slot").innerHTML = `<h2 class="continue-h">Continue listening</h2>` + started.map(({ stem, pr, item }) => {
     const m = meta[stem];
-    const total = item.chapters.length;
+    const total = chapterCount(item);
     const pct = Math.min(100, ((pr.index + (pr.dur ? pr.time / pr.dur : 0)) / total) * 100);
     return `<div class="card resume">
       ${cover(m.title, m.author, false, m.color)}
@@ -1043,7 +1046,7 @@ function renderDetail(stem) {
         <div class="detail-cover">${cover(m.title, m.author, false, m.color)}</div>
         <div style="min-width:0">
           <h1>${esc(m.title)}</h1>
-          <p class="lede">${esc(m.author || "Unknown author")} · ${item.chapters.length} chapters${m.hasText ? "" : " · no saved text, clipping unavailable"}</p>
+          <p class="lede">${esc(m.author || "Unknown author")} · ${chapterCount(item)} chapters${m.hasText ? "" : " · no saved text, clipping unavailable"}</p>
           ${voiceLine(m)}
           ${editing === stem ? editForm(stem, m) : ""}
           <div class="actions">
