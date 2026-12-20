@@ -112,7 +112,9 @@
   .controls-row label { display: inline-flex; align-items: center; gap: 6px; }
   .controls-row select { font: inherit; min-height: 40px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 4px 8px; max-width: 100%; }
   /* Finished books: gold ring, a gold "Finished" band on the cover, and a muted cover. */
-  .book-card.done .cover { box-shadow: 0 0 0 3px #d4a017, 0 4px 12px -6px rgba(10,20,40,.4); filter: saturate(.55); }
+  .book-card.done .cover { box-shadow: 0 0 0 3px #d4a017, 0 4px 12px -6px rgba(10,20,40,.4); filter: saturate(.55); padding-bottom: 34px; }
+  /* Keep the title clear of the Read and delete buttons on the top corners. */
+  .book-card .cover { padding-top: 40px; }
   .book-card.done .cover::before { content: "✓ Finished"; position: absolute; left: 0; right: 0; bottom: 0; top: auto; width: auto; box-shadow: none; padding: 5px 4px; background: #d4a017; color: #1b1400; font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; text-align: center; }
   .book-card.done .book-title::after { content: " ✓"; color: #b8860b; }
 
@@ -120,7 +122,7 @@
   .cover { aspect-ratio: 2 / 3; width: 100%; border-radius: 4px 8px 8px 4px; position: relative; overflow: hidden; color: #fff; display: flex; flex-direction: column; justify-content: space-between; padding: 12% 12% 10% 18%; transition: transform .2s, box-shadow .2s; box-shadow: 0 4px 12px -6px rgba(10,20,40,.4); }
   .cover::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 8%; background: rgba(0,0,0,.22); box-shadow: 1px 0 0 rgba(255,255,255,.12); }
   .cover::after { content: ""; position: absolute; left: 18%; right: 12%; top: 50%; height: 1px; background: rgba(255,255,255,.35); }
-  .cover-title { font-family: var(--serif); font-weight: 700; font-size: clamp(.8rem, 1.9cqi, 1.05rem); line-height: 1.15; position: relative; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; text-wrap: balance; }
+  .cover-title { font-family: var(--serif); font-weight: 700; font-size: clamp(.8rem, 1.9cqi, 1.05rem); line-height: 1.15; position: relative; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; text-wrap: balance; overflow-wrap: anywhere; }
   .cover-author { font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; opacity: .85; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cover.mini { width: 44px; padding: 0; border-radius: 3px 5px 5px 3px; }
   .cover.mini .cover-title, .cover.mini .cover-author, .cover.mini::after { display: none; }
