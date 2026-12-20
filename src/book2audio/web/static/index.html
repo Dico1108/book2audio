@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -88,7 +88,7 @@
 
   /* ---------- Library ---------- */
   .resume { display: flex; gap: 16px; align-items: center; padding: 16px; margin-top: 20px; }
-  .resume .cover { width: 64px; }
+  .resume .cover { width: 150px; flex: 0 0 150px; box-sizing: border-box; padding: 16px 12px 14px 18px; }
   .resume-body { flex: 1; min-width: 0; }
   .eyebrow { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: var(--muted); }
   .resume-title { font-family: var(--serif); font-size: 1.15rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -97,7 +97,7 @@
   .bar > span { display: block; height: 100%; background: var(--accent); }
 
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 16px; }
-  .book { display: flex; flex-direction: column; gap: 8px; border: 0; background: none; padding: 0; text-align: left; }
+  .book { display: flex; flex-direction: column; gap: 8px; border: 0; background: none; padding: 0; text-align: left; width: 100%; min-width: 0; }
   .book-card { position: relative; }
   .book-del { position: absolute; top: 6px; left: 6px; width: 28px; height: 28px; border: 0; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: 1.1rem; line-height: 1; cursor: pointer; }
   .book-del:hover, .book-del:focus-visible { background: var(--danger, #c0392b); }
@@ -128,8 +128,7 @@
   /* ---------- Book detail ---------- */
   .detail { display: flex; flex-direction: column; gap: 24px; }
   .detail-head { display: flex; gap: 20px; align-items: flex-end; }
-  .detail-cover { width: 120px; flex: 0 0 120px; }
-  @media (min-width: 720px) { .detail-cover { width: 150px; flex-basis: 150px; } }
+  .detail-cover { width: 150px; flex: 0 0 150px; }
   .detail-head .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .back-link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); padding: 4px 0; font-weight: 600; margin-bottom: 8px; }
   .chapters { list-style: none; margin: 0; padding: 0; overflow: hidden; }
