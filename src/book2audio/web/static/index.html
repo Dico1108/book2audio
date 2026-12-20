@@ -31,6 +31,13 @@
   }
   * { box-sizing: border-box; }
   html { background: var(--bg); }
+  /* Background presets: a fixed layer behind the page; the page and cards turn see-through to show it. */
+  #scene { position: fixed; inset: 0; z-index: -1; pointer-events: none; background-size: cover; background-position: center; }
+  html.scene-on, html.scene-on body { background: transparent; }
+  .scenes { display: flex; flex-wrap: wrap; gap: 10px; }
+  .scene-btn { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); font-size: .8rem; font-weight: 600; width: 104px; }
+  .scene-btn i { display: block; width: 88px; height: 56px; border-radius: 8px; background: var(--line) center / cover no-repeat; }
+  .scene-btn[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
   body { margin: 0; font-family: var(--sans); color: var(--text); background: var(--bg); line-height: 1.5; font-size: 15px; -webkit-font-smoothing: antialiased; }
   button, input, select { font: inherit; color: inherit; }
   button { cursor: pointer; }
@@ -294,6 +301,7 @@
 </style>
 </head>
 <body>
+<div id="scene" aria-hidden="true"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6.5A2.5 2.5 0 0 0 4 21.5v-2Z"/><path d="M8 7h8"/></symbol>
   <symbol id="i-wave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></symbol>
@@ -377,6 +385,8 @@
         <label>Any colour <input type="color" id="accent-pick" value="#2f7fc1"></label>
         <button class="btn ghost sm" id="accent-reset" hidden>Use the colour above</button>
       </div>
+      <h2>Background</h2>
+      <div id="scenes" class="scenes"></div>
       <h2>Preview</h2>
       <div class="card look-preview">
         <strong>A passage from the book</strong>
@@ -633,7 +643,285 @@ const FAMILIES = {
   },
 };
 const FAMILY_LABEL = { cool: "Cool", warm: "Warm" };
-const DEFAULT_THEME = { family: "cool", swatch: "ocean", mode: "system", accent: null };
+const DEFAULT_THEME = { family: "cool", swatch: "ocean", mode: "system", accent: null, scene: "none" };
+// Background presets. Each one is a living picture: layered SVG drawn in code, with slow motion.
+// Nothing is loaded from files. Motion is switched off when the system asks for reduced motion.
+const SW = 1600, SH = 1000;
+const REDUCE = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+function rnd(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+function lg(id, stops) { return `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">${stops.map(([o, c, a = 1]) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${a}"/>`).join("")}</linearGradient>`; }
+function rg(id, cx, cy, r, stops) { return `<radialGradient id="${id}" cx="${cx}" cy="${cy}" r="${r}" gradientUnits="userSpaceOnUse">${stops.map(([o, c, a = 1]) => `<stop offset="${o}" stop-color="${c}" stop-opacity="${a}"/>`).join("")}</radialGradient>`; }
+// A soft cloud puff: solid in the middle, fading to nothing at the edge.
+function puff(id, c) { return `<radialGradient id="${id}"><stop offset="0" stop-color="${c}" stop-opacity="1"/><stop offset="0.55" stop-color="${c}" stop-opacity="0.5"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`; }
+// Adds a slow animation to an element. dur = seconds per cycle, delay = where in the cycle it starts.
+let SPEED = 1; // each scene sets its own speed: 1 is normal, 2 is twice as quick
+const ANIM = (cls, dur, delay = 0) => REDUCE ? "" : ` class="${cls}" style="animation-duration:${(dur / SPEED).toFixed(2)}s;animation-delay:-${(delay / SPEED).toFixed(2)}s"`;
+// The motion rules, placed inside each picture so they run when it is drawn as an image.
+const MOTION = `
+.a-drift{animation-name:kDrift;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-direction:alternate;animation-duration:60s}
+.a-twinkle{animation-name:kTw;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-duration:4s}
+.a-sway{animation-name:kSway;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-direction:alternate;animation-duration:6s;transform-box:fill-box;transform-origin:50% 100%}
+.a-glow{animation-name:kGlow;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-duration:8s}
+.a-shimmer{animation-name:kShim;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-duration:4s}
+.a-wave{animation-name:kWave;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-direction:alternate;animation-duration:7s}
+.a-fall{animation-name:kFall;animation-timing-function:linear;animation-iteration-count:infinite;animation-duration:1.3s}
+.a-flake{animation-name:kFlake;animation-timing-function:linear;animation-iteration-count:infinite;animation-duration:12s}
+.a-streak{animation-name:kStreak;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-duration:7s}
+.a-curtain{animation-name:kCurt;animation-timing-function:ease-in-out;animation-iteration-count:infinite;animation-direction:alternate;animation-duration:12s;transform-box:fill-box;transform-origin:50% 50%}
+@keyframes kDrift{from{transform:translateX(-50px)}to{transform:translateX(50px)}}
+@keyframes kTw{0%,100%{opacity:.2}50%{opacity:1}}
+@keyframes kSway{from{transform:skewX(-.8deg)}to{transform:skewX(.8deg)}}
+@keyframes kGlow{0%,100%{opacity:.8}50%{opacity:1}}
+@keyframes kShim{0%,100%{opacity:.25}50%{opacity:.85}}
+@keyframes kWave{from{transform:translateX(0)}to{transform:translateX(-30px)}}
+@keyframes kFall{0%{transform:translateY(-80px);opacity:0}12%{opacity:1}88%{opacity:1}100%{transform:translateY(140px);opacity:0}}
+@keyframes kFlake{0%{transform:translate(0,-20px);opacity:0}10%{opacity:.9}85%{opacity:.9}100%{transform:translate(-14px,240px);opacity:0}}
+@keyframes kStreak{0%{transform:translateX(-140px);opacity:0}30%{opacity:.7}100%{transform:translateX(160px);opacity:0}}
+@keyframes kCurt{from{transform:translateX(-40px) scaleY(.94);opacity:.5}to{transform:translateX(40px) scaleY(1.05);opacity:.95}}
+`;
+// A hill or range from the bottom of the picture up to a skyline. sharp = peaks.
+function ridge(r, base, amp, fill, sharp = false) {
+  const p = r() * 6, q = r() * 6, f = 0.0016 + r() * 0.0018;
+  let d = `M0,${SH}`;
+  for (let x = 0; x <= SW; x += 8) {
+    const v = 0.55 * Math.sin(x * f + p) + 0.3 * Math.sin(x * f * 2.3 + q) + 0.15 * Math.sin(x * f * 5.7 + p * q);
+    const h = sharp ? Math.abs(v) * 1.5 : (v + 1) / 2;
+    d += ` L${x},${(base - amp * h).toFixed(1)}`;
+  }
+  return `<path d="${d} L${SW},${SH} Z" fill="${fill}"/>`;
+}
+// Cloud banks made of soft puffs. Each bank drifts slowly on its own.
+function puffs(r, n, yMin, yMax, id, op, rxMin, rxMax, dur) {
+  let out = "";
+  for (let i = 0; i < n; i++) {
+    const cx = r() * (SW + 400) - 200, cy = yMin + r() * (yMax - yMin), k = 4 + Math.floor(r() * 4);
+    let s = "";
+    for (let j = 0; j < k; j++) {
+      const rx = rxMin + r() * (rxMax - rxMin), ry = rx * (0.18 + r() * 0.1);
+      s += `<ellipse cx="${(cx + (j - k / 2) * rx * 0.6).toFixed(1)}" cy="${(cy - r() * ry * 0.8).toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="url(#${id})"/>`;
+    }
+    out += `<g opacity="${op}"${ANIM("a-drift", dur * (0.8 + r() * 0.5), r() * dur)}>${s}</g>`;
+  }
+  return out;
+}
+// Thin streaks of high cloud.
+function wisps(r, n, id) {
+  let s = "";
+  for (let i = 0; i < n; i++) s += `<ellipse cx="${(r() * SW).toFixed(0)}" cy="${(80 + r() * 320).toFixed(0)}" rx="${(160 + r() * 240).toFixed(0)}" ry="${(3 + r() * 4).toFixed(1)}" fill="url(#${id})" opacity="${(0.3 + r() * 0.3).toFixed(2)}"${ANIM("a-drift", 80 + r() * 40, r() * 60)}/>`;
+  return s;
+}
+// Stars of varied size, each twinkling on its own. The bright ones get a soft glow.
+function stars(r, n, maxY) {
+  let s = "";
+  for (let i = 0; i < n; i++) {
+    const rad = 0.35 + Math.pow(r(), 4) * 2.4, x = r() * SW, y = r() * maxY;
+    s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rad.toFixed(2)}" fill="#fff" opacity="${(0.35 + r() * 0.6).toFixed(2)}"${ANIM("a-twinkle", 2.5 + r() * 5, r() * 6)}/>`;
+    if (rad > 1.6) s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(rad * 4).toFixed(1)}" fill="url(#starGlow)" opacity="0.5"/>`;
+  }
+  return s;
+}
+// A row of pine trees on a line at `base`. The whole row sways together.
+function pines(r, base, n, hMin, hMax, fill) {
+  let s = "";
+  for (let i = 0; i < n; i++) {
+    const x = r() * (SW + 80) - 40, h = hMin + r() * (hMax - hMin), by = base + r() * 40;
+    const pts = [[0, -h], [0.18 * h, -0.62 * h], [0.09 * h, -0.62 * h], [0.22 * h, -0.22 * h], [0.1 * h, -0.22 * h], [0.22 * h, 0], [-0.22 * h, 0], [-0.1 * h, -0.22 * h], [-0.22 * h, -0.22 * h], [-0.09 * h, -0.62 * h], [-0.18 * h, -0.62 * h]];
+    s += `<path d="M${pts.map(([px, py]) => `${(x + px).toFixed(1)},${(by + py).toFixed(1)}`).join(" L")} Z" fill="${fill}"/>`;
+  }
+  return `<g${ANIM("a-sway", 5 + r() * 3, r() * 5)}>${s}</g>`;
+}
+const sceneCache = {};
+function sceneSvg(s) {
+  if (!sceneCache[s.id]) {
+    SPEED = s.speed || 1;
+    const { defs, body } = s.art();
+    SPEED = 1;
+    sceneCache[s.id] = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SW} ${SH}" preserveAspectRatio="xMidYMid slice"><style>${MOTION}</style><defs>${defs}`
+      + rg("vig", 800, 500, 1100, [[0, "#000", 0], [0.65, "#000", 0], [1, "#000", 0.38]])
+      + `<radialGradient id="starGlow"><stop offset="0" stop-color="#fff" stop-opacity="0.9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>`
+      + body + `<rect width="${SW}" height="${SH}" fill="url(#vig)"/></svg>`;
+  }
+  return sceneCache[s.id];
+}
+function sceneUri(s) { return "data:image/svg+xml," + encodeURIComponent(sceneSvg(s)); }
+const SCENES = [
+  { id: "none", name: "Plain" },
+  { id: "day", name: "Day sky", speed: 4, art: () => {
+    const r = rnd(11);
+    const defs = lg("sky", [[0, "#2c6fc2"], [0.45, "#5ca8e6"], [0.8, "#aadcf6"], [1, "#e8f6fc"]])
+      + rg("glow", 1240, 200, 460, [[0, "#fff8e4", 0.95], [0.2, "#fff2d0", 0.5], [1, "#fff2d0", 0]])
+      + puff("pw", "#ffffff")
+      + lg("hillA", [[0, "#a8cfb4"], [1, "#7aae8e"]]) + lg("hillB", [[0, "#6d9f7e"], [1, "#44775a"]]) + lg("hillC", [[0, "#3f7452"], [1, "#22482f"]]);
+    return { defs, body: `<rect width="${SW}" height="${SH}" fill="url(#sky)"/>`
+      + `<circle cx="1240" cy="200" r="460" fill="url(#glow)"/><circle cx="1240" cy="200" r="62" fill="#fffdf6"/>`
+      + wisps(r, 6, "pw") + puffs(r, 9, 120, 480, "pw", 0.9, 140, 240, 70)
+      + ridge(r, 800, 120, "url(#hillA)") + ridge(r, 880, 80, "url(#hillB)") + pines(r, 900, 18, 40, 70, "#2a5a3c")
+      + ridge(r, 960, 46, "url(#hillC)") };
+  } },
+  { id: "night", name: "Night sky", speed: 4, art: () => {
+    const r = rnd(23);
+    const defs = lg("sky", [[0, "#010309"], [0.55, "#070f27"], [1, "#17284f"]])
+      + rg("halo", 1240, 200, 280, [[0, "#e6ecff", 0.35], [0.4, "#c9d6f5", 0.12], [1, "#c9d6f5", 0]])
+      + `<radialGradient id="moon" cx="0.4" cy="0.38" r="0.65"><stop offset="0" stop-color="#fffdf4"/><stop offset="0.7" stop-color="#e6e3d2"/><stop offset="1" stop-color="#bdb9a4"/></radialGradient>`
+      + `<radialGradient id="mw"><stop offset="0" stop-color="#d4defa" stop-opacity="0.22"/><stop offset="0.5" stop-color="#b8c8f0" stop-opacity="0.09"/><stop offset="1" stop-color="#b8c8f0" stop-opacity="0"/></radialGradient>`
+      + lg("nA", [[0, "#0c1a36"], [1, "#060d1e"]]) + lg("nB", [[0, "#050a18"], [1, "#02040b"]]) + lg("nC", [[0, "#02040a"], [1, "#010206"]]);
+    let lights = "";
+    for (let i = 0; i < 26; i++) lights += `<circle cx="${(r() * SW).toFixed(0)}" cy="${(900 + r() * 40).toFixed(0)}" r="${(1 + r()).toFixed(1)}" fill="#ffd98a"${ANIM("a-twinkle", 5 + r() * 8, r() * 8)}/>`;
+    return { defs, body: `<rect width="${SW}" height="${SH}" fill="url(#sky)"/>`
+      + `<ellipse cx="700" cy="420" rx="1000" ry="150" transform="rotate(-20 700 420)" fill="url(#mw)"/>`
+      + stars(r, 320, 760)
+      + `<circle cx="1240" cy="200" r="280" fill="url(#halo)"/><circle cx="1240" cy="200" r="78" fill="url(#moon)"/>`
+      + ridge(r, 860, 90, "url(#nA)") + ridge(r, 930, 55, "url(#nB)") + lights
+      + pines(r, 960, 20, 40, 80, "#02040a") + ridge(r, 990, 25, "url(#nC)") };
+  } },
+  { id: "sunset", name: "Sunset", speed: 4, art: () => {
+    const r = rnd(37);
+    const defs = lg("sky", [[0, "#1b1138"], [0.32, "#44215e"], [0.55, "#9a3f68"], [0.7, "#e0654f"], [0.84, "#f8a257"], [1, "#ffd98c"]])
+      + rg("sunG", 800, 740, 520, [[0, "#fff4c8", 1], [0.12, "#ffd98c", 0.8], [0.35, "#ff9a5a", 0.3], [1, "#ff9a5a", 0]])
+      + puff("pSun", "#ffd9a8") + puff("pDark", "#3a1d3f")
+      + lg("sA", [[0, "#4a2552"], [1, "#2a1632"]]) + lg("sB", [[0, "#2a1632"], [1, "#140a1c"]]);
+    return { defs, body: `<rect width="${SW}" height="${SH}" fill="url(#sky)"/>`
+      + `<circle cx="800" cy="740" r="520" fill="url(#sunG)"/><circle cx="800" cy="740" r="118" fill="#fff2c4"/>`
+      + puffs(r, 4, 60, 220, "pDark", 0.5, 260, 420, 110) + puffs(r, 7, 380, 640, "pSun", 0.55, 280, 460, 90)
+      + ridge(r, 790, 60, "url(#sA)") + pines(r, 820, 14, 60, 110, "#120a18") + ridge(r, 850, 40, "url(#sB)") };
+  } },
+  { id: "mountains", name: "Mountains", speed: 4, art: () => {
+    const r = rnd(41);
+    const defs = lg("sky", [[0, "#2e6db4"], [0.55, "#8dc1e8"], [1, "#e2f2fa"]])
+      + rg("sun", 1250, 220, 380, [[0, "#fff8e0", 0.95], [0.2, "#fff2c8", 0.4], [1, "#fff2c8", 0]])
+      + puff("pW", "#ffffff")
+      + lg("mF", [[0, "#dcebf5"], [1, "#a9c6da"]]) + lg("mB", [[0, "#a9c3d6"], [1, "#7697ae"]]) + lg("mC", [[0, "#6d8f8a"], [1, "#44675f"]]) + lg("mD", [[0, "#4a6e5c"], [1, "#22392e"]])
+      + lg("mist", [[0, "#ffffff", 0], [0.5, "#ffffff", 0.55], [1, "#ffffff", 0]]);
+    return { defs, body: `<rect width="${SW}" height="${SH}" fill="url(#sky)"/>`
+      + `<circle cx="1250" cy="220" r="380" fill="url(#sun)"/><circle cx="1250" cy="220" r="56" fill="#fff9e6"/>`
+      + puffs(r, 7, 120, 400, "pW", 0.85, 140, 240, 80)
+      + ridge(r, 620, 300, "url(#mF)", true)
+      + `<rect${ANIM("a-drift", 70, 0)} x="-300" y="540" width="${SW + 600}" height="130" fill="url(#mist)"/>`
+      + ridge(r, 740, 240, "url(#mB)", true) + ridge(r, 840, 170, "url(#mC)", true) + ridge(r, 940, 90, "url(#mD)") };
+  } },
+  { id: "ocean", name: "Ocean", speed: 4, art: () => {
+    const r = rnd(53);
+    const defs = lg("sky", [[0, "#2b72bd"], [0.5, "#8fcdea"], [1, "#d8f2fb"]])
+      + lg("sea", [[0, "#7fc7de"], [0.04, "#3498c4"], [0.5, "#1b6f9b"], [1, "#0a3450"]])
+      + rg("og", 1150, 520, 460, [[0, "#fff6d6", 0.85], [0.3, "#ffe9a8", 0.3], [1, "#ffe9a8", 0]])
+      + lg("rock", [[0, "#2a4a52"], [1, "#0d1f26"]]);
+    let b = `<rect width="${SW}" height="600" fill="url(#sky)"/>`
+      + `<circle cx="1150" cy="520" r="460" fill="url(#og)"/><circle cx="1150" cy="520" r="58" fill="#fffbe8"/>`
+      + `<rect y="600" width="${SW}" height="400" fill="url(#sea)"/>`
+      + `<rect y="596" width="${SW}" height="8" fill="#eaf9ff" opacity="0.5"/>`;
+    for (let i = 0; i < 90; i++) {
+      const t = Math.pow(r(), 0.8), y = 606 + 380 * t, spread = 30 + t * 260;
+      const x = 1150 + (r() - 0.5) * spread, w = 3 + t * 28;
+      b += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${(1.5 + t * 3).toFixed(1)}" rx="1.5" fill="#fff8d6" opacity="${(0.4 + r() * 0.5).toFixed(2)}"${ANIM("a-shimmer", 2 + r() * 3, r() * 3)}/>`;
+    }
+    b += `<g fill="none">`;
+    for (let i = 0; i < 28; i++) {
+      const t = i / 27, y0 = 615 + 380 * Math.pow(t, 1.6), amp = 1.2 + t * 6;
+      let d = `M-60,${y0.toFixed(1)}`;
+      for (let x = -60; x <= SW + 60; x += 30) d += ` L${x},${(y0 + amp * Math.sin(x * 0.02 + i * 1.3)).toFixed(1)}`;
+      b += `<path d="${d}" stroke="#fff" stroke-opacity="${(0.1 + t * 0.2).toFixed(2)}" stroke-width="${(0.8 + t * 2.2).toFixed(2)}"${ANIM("a-wave", 6 + r() * 4, r() * 6)}/>`;
+    }
+    b += `</g>`
+      + `<path d="M0,760 Q180,700 360,740 T640,760 L640,1000 L0,1000 Z" fill="url(#rock)"/>`
+      + `<path d="M0,786 Q180,728 360,766 T640,786" fill="none" stroke="#e8fbff" stroke-opacity="0.5" stroke-width="5"${ANIM("a-shimmer", 4, 0)}/>`;
+    return { defs, body: b };
+  } },
+  { id: "rain", name: "Rain", art: () => {
+    const r = rnd(67);
+    const defs = lg("sky", [[0, "#1c232c"], [0.55, "#3f4a57"], [1, "#66727f"]])
+      + lg("street", [[0, "#2b333d"], [1, "#0f141a"]]) + lg("bldg", [[0, "#2a323c"], [1, "#171d25"]])
+      + puff("pD", "#1d232b") + puff("pG", "#5b6775") + puff("pWarm", "#ffd38a") + puff("pRed", "#ff6b5a");
+    let b = `<rect width="${SW}" height="${SH}" fill="url(#sky)"/>`
+      + puffs(r, 10, -60, 180, "pD", 0.85, 220, 380, 60) + puffs(r, 6, 120, 320, "pG", 0.5, 200, 320, 80);
+    let x = -20;
+    while (x < SW + 20) {
+      const w = 40 + r() * 70, h = 80 + r() * 150;
+      b += `<rect x="${x.toFixed(0)}" y="${(640 - h).toFixed(0)}" width="${w.toFixed(0)}" height="${(h + 140).toFixed(0)}" fill="url(#bldg)"/>`;
+      for (let k = 0; k < 4; k++) if (r() < 0.6) b += `<rect x="${(x + 8 + r() * (w - 16)).toFixed(0)}" y="${(640 - h + 14 + r() * (h - 30)).toFixed(0)}" width="6" height="8" fill="#f1d38a" opacity="${(0.3 + r() * 0.4).toFixed(2)}"${ANIM("a-twinkle", 6 + r() * 10, r() * 10)}/>`;
+      x += w + 4;
+    }
+    b += `<rect y="760" width="${SW}" height="240" fill="url(#street)"/>`;
+    for (let i = 0; i < 12; i++) {
+      const rx = 40 + r() * 90, col = r() < 0.7 ? "url(#pWarm)" : "url(#pRed)";
+      b += `<ellipse cx="${(r() * SW).toFixed(0)}" cy="${(800 + r() * 170).toFixed(0)}" rx="${rx.toFixed(0)}" ry="${(12 + r() * 14).toFixed(0)}" fill="${col}" opacity="${(0.35 + r() * 0.35).toFixed(2)}"${ANIM("a-glow", 5 + r() * 4, r() * 5)}/>`;
+    }
+    let rain = "";
+    for (let i = 0; i < 320; i++) {
+      const x0 = r() * 1800 - 100, y0 = r() * SH, len = 18 + r() * 24;
+      rain += `<path d="M${x0.toFixed(1)},${y0.toFixed(1)} l${(len * 0.2).toFixed(1)},${len.toFixed(1)}" stroke-opacity="${(0.2 + r() * 0.4).toFixed(2)}" stroke-width="${(0.8 + r() * 0.8).toFixed(2)}"${ANIM("a-fall", 0.9 + r() * 0.7, r() * 2)}/>`;
+    }
+    return { defs, body: b + `<g stroke="#dfe9f5" fill="none" stroke-linecap="round">${rain}</g>` };
+  } },
+  { id: "forest", name: "Forest", speed: 4, art: () => {
+    const r = rnd(79);
+    const defs = lg("sky", [[0, "#79b98f"], [0.6, "#c7e6cc"], [1, "#eef8e8"]])
+      + lg("fog", [[0, "#eef8e8", 0], [0.5, "#eef8e8", 0.55], [1, "#eef8e8", 0.9]])
+      + lg("beam", [[0, "#ffffff", 0.6], [1, "#ffffff", 0]])
+      + lg("f1", [[0, "#a9d1b5"], [1, "#8bbd9b"]]) + lg("f2", [[0, "#5f9a77"], [1, "#427f5c"]]) + lg("f3", [[0, "#2e6548"], [1, "#1d4a33"]]) + lg("f4", [[0, "#1c4330"], [1, "#0f2c20"]]);
+    let beams = "";
+    [[240, 1.2], [520, 0.8], [980, 1.0]].forEach(([x, k], i) => {
+      beams += `<polygon points="${x - 120},-40 ${x + 90},-40 ${(x + 620 * k).toFixed(0)},1000 ${(x + 260 * k).toFixed(0)},1000" fill="url(#beam)" opacity="0.4"${ANIM("a-shimmer", 9 + i * 3, i * 2)}/>`;
+    });
+    return { defs, body: `<rect width="${SW}" height="${SH}" fill="url(#sky)"/>` + beams
+      + pines(r, 380, 40, 80, 140, "url(#f1)") + pines(r, 470, 30, 130, 200, "url(#f2)")
+      + `<rect${ANIM("a-drift", 80, 0)} x="-300" y="420" width="${SW + 600}" height="260" fill="url(#fog)"/>`
+      + pines(r, 600, 22, 170, 260, "url(#f3)")
+      + `<rect${ANIM("a-drift", 95, 40)} x="-300" y="640" width="${SW + 600}" height="200" fill="url(#fog)" opacity="0.7"/>`
+      + pines(r, 760, 16, 220, 320, "url(#f4)") + `<rect y="920" width="${SW}" height="80" fill="#0f2c20"/>` };
+  } },
+  { id: "desert", name: "Desert", speed: 4, art: () => {
+    const r = rnd(97);
+    const defs = lg("sky", [[0, "#e79a52"], [0.5, "#f6c58a"], [1, "#fff0d4"]])
+      + rg("sunG", 1220, 240, 380, [[0, "#fff8df", 0.95], [0.2, "#ffe9b0", 0.45], [1, "#ffe9b0", 0]])
+      + lg("d1", [[0, "#f2cc94"], [1, "#d49a5c"]]) + lg("d2", [[0, "#e0a965"], [1, "#b9753c"]]) + lg("d3", [[0, "#c98a4c"], [1, "#8f5428"]]);
+    let streaks = "";
+    for (let i = 0; i < 30; i++) {
+      const x = r() * SW, y = 420 + r() * 380, w = 60 + r() * 80;
+      streaks += `<path d="M${x.toFixed(0)},${y.toFixed(0)} q ${(w / 2).toFixed(0)},-${(4 + r() * 6).toFixed(0)} ${w.toFixed(0)},0" stroke="#fff" stroke-opacity="0.35" stroke-width="1.5" fill="none"${ANIM("a-streak", 6 + r() * 5, r() * 9)}/>`;
+    }
+    return { defs, body: `<rect width="${SW}" height="${SH}" fill="url(#sky)"/>`
+      + `<circle cx="1220" cy="240" r="380" fill="url(#sunG)"/><circle cx="1220" cy="240" r="66" fill="#fff9e8"/>`
+      + ridge(r, 640, 80, "url(#d1)") + streaks + ridge(r, 740, 90, "url(#d2)") + ridge(r, 880, 70, "url(#d3)") };
+  } },
+  { id: "snow", name: "Snow", art: () => {
+    const r = rnd(113);
+    const defs = lg("sky", [[0, "#9db5cc"], [0.7, "#dbe6f0"], [1, "#f5f9fd"]])
+      + lg("far", [[0, "#cad9e6"], [1, "#aac0d4"]]) + lg("mid", [[0, "#f4f8fc"], [1, "#c9d9e7"]]) + lg("near", [[0, "#ffffff"], [1, "#dfe9f2"]]) + lg("pine", [[0, "#4a6880"], [1, "#2b4256"]])
+      + lg("haze", [[0, "#ffffff", 0], [0.5, "#ffffff", 0.6], [1, "#ffffff", 0]]);
+    let flakes = "";
+    for (let i = 0; i < 240; i++) {
+      const rad = 0.8 + Math.pow(r(), 2) * 3.4;
+      flakes += `<circle cx="${(r() * SW).toFixed(1)}" cy="${(r() * 300).toFixed(1)}" r="${rad.toFixed(2)}" fill="#fff"${ANIM("a-flake", 9 + r() * 7, r() * 16)}/>`;
+    }
+    return { defs, body: `<rect width="${SW}" height="${SH}" fill="url(#sky)"/>`
+      + ridge(r, 620, 300, "url(#far)", true) + ridge(r, 720, 200, "url(#mid)", true)
+      + pines(r, 760, 30, 70, 120, "url(#pine)")
+      + `<rect${ANIM("a-drift", 70, 0)} x="-300" y="520" width="${SW + 600}" height="200" fill="url(#haze)"/>`
+      + ridge(r, 820, 80, "url(#mid)") + ridge(r, 920, 50, "url(#near)") + flakes };
+  } },
+  { id: "aurora", name: "Aurora", speed: 4, art: () => {
+    const r = rnd(131);
+    const defs = lg("sky", [[0, "#00030a"], [0.6, "#05112a"], [1, "#0e2246"]])
+      + lg("au", [[0, "#7dffd0", 0], [0.3, "#5affbe", 0.85], [0.65, "#3ad6c9", 0.6], [1, "#8a6bff", 0]])
+      + lg("au2", [[0, "#9ad8ff", 0], [0.4, "#7aa8ff", 0.6], [1, "#5a6dff", 0]])
+      + lg("ridgeA", [[0, "#06101e"], [1, "#02050b"]]) + lg("ridgeB", [[0, "#03060c"], [1, "#010206"]]);
+    let curtains = "";
+    for (let k = 0; k < 4; k++) {
+      const top = (x) => 120 + k * 70 + 90 * Math.sin(x * 0.004 + k * 1.7);
+      const bottom = (x) => top(x) + 200 + 70 * Math.sin(x * 0.006 + k);
+      const fill = k % 2 ? "url(#au2)" : "url(#au)";
+      let d = "M0," + top(0).toFixed(1);
+      for (let x = 30; x <= SW; x += 30) d += ` L${x},${top(x).toFixed(1)}`;
+      for (let x = SW; x >= 0; x -= 30) d += ` L${x},${bottom(x).toFixed(1)}`;
+      curtains += `<path d="${d} Z" fill="${fill}" opacity="0.35"${ANIM("a-curtain", 14 + k * 4, k * 3)}/>`
+        + `<path d="${d} Z" fill="${fill}" opacity="0.5"${ANIM("a-curtain", 11 + k * 3, k * 2)}/>`;
+    }
+    let rays = "";
+    for (let i = 0; i < 40; i++) rays += `<rect x="${(r() * SW).toFixed(0)}" y="${(60 + r() * 200).toFixed(0)}" width="${(1 + r() * 3).toFixed(1)}" height="${(120 + r() * 220).toFixed(0)}" fill="url(#au)" opacity="${(0.1 + r() * 0.2).toFixed(2)}"${ANIM("a-shimmer", 5 + r() * 6, r() * 6)}/>`;
+    return { defs, body: `<rect width="${SW}" height="${SH}" fill="url(#sky)"/>` + stars(r, 300, 640) + curtains + rays
+      + ridge(r, 860, 90, "url(#ridgeA)", true) + ridge(r, 940, 50, "url(#ridgeB)") };
+  } },
+];
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 const currentTheme = () => ({ ...DEFAULT_THEME, ...store.get("theme", {}) });
 const isDark = (t) => t.mode === "dark" || (t.mode === "system" && darkQuery.matches);
@@ -646,11 +934,16 @@ function applyTheme() {
   const sw = selectedSwatch(t, fam);
   const p = dark ? sw.dark : sw.light;
   const n = dark ? fam.dark : fam.light;
+  const scene = SCENES.find(s => s.id === t.scene) || SCENES[0];
   const vars = {
     "--ink": p.ink, "--ink-soft": p.inkSoft, "--accent": t.accent || p.accent,
-    "--bg": n.bg, "--surface": n.surface, "--line": n.line, "--text": n.text,
+    "--bg": n.bg, "--surface": scene.id === "none" ? n.surface : n.surface + "d9", "--line": n.line, "--text": n.text,
     "--muted": n.muted, "--danger": n.danger, "--on-ink": n.onInk,
   };
+  // A soft scrim over the picture keeps the text readable: dark over bright scenes in dark mode, light in light mode.
+  const scrim = dark ? "rgba(10,14,20,.5)" : "rgba(255,255,255,.4)";
+  document.getElementById("scene").style.backgroundImage = scene.art ? `linear-gradient(${scrim}, ${scrim}), url("${sceneUri(scene)}")` : "";
+  document.documentElement.classList.toggle("scene-on", scene.id !== "none");
   for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
   document.getElementById("theme-meta")?.setAttribute("content", n.bg);
@@ -676,6 +969,8 @@ function renderLook() {
   const shown = selectedSwatch(t, fam);
   $("accent-pick").value = t.accent || (dark ? shown.dark : shown.light).accent;
   $("accent-reset").hidden = !t.accent;
+  $("scenes").innerHTML = SCENES.map(s => `<button class="scene-btn" data-scene="${s.id}" aria-pressed="${t.scene === s.id}"><i></i>${esc(s.name)}</button>`).join("");
+  document.querySelectorAll(".scene-btn i").forEach((el, k) => { if (SCENES[k].art) el.style.backgroundImage = `url("${sceneUri(SCENES[k])}")`; });
 }
 
 $("view-look").addEventListener("click", (e) => {
@@ -684,6 +979,7 @@ $("view-look").addEventListener("click", (e) => {
   if (t.dataset.mode) setTheme({ mode: t.dataset.mode });
   else if (t.dataset.family) setTheme({ family: t.dataset.family, swatch: FAMILIES[t.dataset.family].swatches[0].id, accent: null });
   else if (t.dataset.swatch) setTheme({ swatch: t.dataset.swatch, accent: null });
+  else if (t.dataset.scene) setTheme({ scene: t.dataset.scene });
   else if (t.id === "accent-reset") setTheme({ accent: null });
 });
 $("accent-pick").addEventListener("input", (e) => setTheme({ accent: e.target.value }));
