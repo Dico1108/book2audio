@@ -560,6 +560,20 @@ function toast(msg) {
   clearTimeout(toast.t);
   toast.t = setTimeout(() => el.classList.remove("show"), 2400);
 }
+// Start a new audiobook from the PDF kept with a book, then show the conversion progress.
+async function startConvert(stem, btn) {
+  btn.disabled = true;
+  btn.textContent = "Starting…";
+  try {
+    await api(`/api/books/${encodeURIComponent(stem)}/convert`, { method: "POST" });
+    go("convert");
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = "Convert to audio";
+    alert("Could not start the conversion: " + err.message);
+  }
+}
+
 async function api(url, opts) {
   const res = await fetch(url, opts);
   if (!res.ok) {
@@ -999,6 +1013,7 @@ $("lib-detail").addEventListener("click", (e) => {
   const t = e.target.closest("button");
   if (!t) return;
   if (t.dataset.editDetails) { editing = t.dataset.editDetails; colorReset = false; renderDetail(editing); }
+  else if (t.dataset.convert) { startConvert(t.dataset.convert, t); }
   else if (t.hasAttribute("data-cancel-edit")) { editing = null; colorReset = false; renderDetail(openStem); }
   else if (t.hasAttribute("data-reset-color")) { colorReset = true; const input = document.querySelector("#edit-form input[name=color]"); if (input) input.value = defaultColor($("edit-form").querySelector("input[name=title]").value); }
   else if (t.dataset.pickColor) { colorReset = false; const input = document.querySelector("#edit-form input[name=color]"); if (input) input.value = t.dataset.pickColor; }
@@ -1035,7 +1050,9 @@ function renderDetail(stem) {
             <button class="btn" data-play-book="${esc(stem)}"><svg aria-hidden="true"><use href="#i-play"/></svg>${pr ? "Resume chapter " + (pr.index + 1) : "Play from start"}</button>
             <button class="btn ghost" data-read="${esc(stem)}">Read along</button>
             <button class="btn ghost" data-edit-details="${esc(stem)}">Edit details</button>
-            <a class="btn ghost" href="${esc(fileUrl(item.m4b))}?download=1" download><svg aria-hidden="true"><use href="#i-down"/></svg>Download .m4b</a>
+            ${item.m4b
+              ? `<a class="btn ghost" href="${esc(fileUrl(item.m4b))}?download=1" download><svg aria-hidden="true"><use href="#i-down"/></svg>Download .m4b</a>`
+              : `<button class="btn ghost" data-convert="${esc(stem)}"><svg aria-hidden="true"><use href="#i-play"/></svg>Convert to audio</button>`}
           </div>
         </div>
       </div>

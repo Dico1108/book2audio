@@ -1,4 +1,4 @@
-"""HTTP routes for the local web app."""
+﻿"""HTTP routes for the local web app."""
 
 from __future__ import annotations
 
@@ -146,18 +146,35 @@ def create_app(manager: JobManager, output_root: Path, password: str | None,
             return items
         for folder in sorted(p for p in output_root.iterdir() if p.is_dir()):
             m4bs = sorted(folder.glob("*.m4b"))
-            if not m4bs:
+            # A book stays in the library after its .m4b is deleted, as long as its book.json is there.
+            if not m4bs and not (folder / "book.json").is_file():
                 continue
             chapter_dir = folder / "chapters"
             chapters = sorted(chapter_dir.glob("*.mp3")) if chapter_dir.exists() else []
+            # When the audiobook was finished: used for "date added" sorting.
+            dated = m4bs[0] if m4bs else folder / "book.json"
             items.append({
                 "name": folder.name,
-                "m4b": _relative(m4bs[0], output_root),
+                "m4b": _relative(m4bs[0], output_root) if m4bs else None,
                 "chapters": [_relative(c, output_root) for c in chapters],
-                # When the audiobook was finished: used for "date added" sorting.
-                "added": int(m4bs[0].stat().st_mtime),
+                "added": int(dated.stat().st_mtime),
             })
         return items
+
+    @app.post("/api/books/{stem}/convert")
+    def convert_book(stem: str) -> dict:
+        """Make the audiobook again from the PDF kept in the book's folder, with the book's own voice."""
+        manifest = load_manifest(stem)
+        folder = output_root.resolve() / stem
+        pdfs = sorted(folder.glob("*.pdf"))
+        if not pdfs:
+            raise HTTPException(status_code=404, detail="No PDF is kept for this book.")
+        try:
+            job = manager.submit(pdfs[0].name, pdfs[0].read_bytes(), no_claude=True,
+                                 voice=manifest.get("voice") or None)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return job.to_dict()
 
     @app.get("/api/books/{stem}")
     def book_summary(stem: str) -> dict:
