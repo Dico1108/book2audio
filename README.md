@@ -112,6 +112,7 @@ All options (`uv run book2audio --help` shows the same list):
 | `--title-pause SECONDS` | 1.0 | Silence after a spoken title |
 | `--chapter-pause SECONDS` | 2.0 | Silence between chapters |
 | `--normalize` / `--no-normalize` | on | One loudness level for the whole book |
+| `--quality NAME` | `standard` | Size of the final files: `high`, `standard` or `small` |
 | `--credits` / `--no-credits` | on | Spoken opening and end credits |
 | `--cover FILE` | see below | Cover picture |
 | `--title`, `--author`, `--narrator`, `--year`, `--genre`, `--description` | from the book | Book details (override `book.yaml`) |
@@ -158,6 +159,18 @@ Cover art is looked for in this order: `--cover FILE`, `cover.jpg` or `cover.png
 
 - `--normalize` (default) measures the whole book once and applies one gain to every chapter, aiming at -19 LUFS with peaks under -3 dBTP. The gain is linear, so the voice's own dynamics are kept, and no chapter length or chapter marker moves. The MP3s get the same gain as the M4B. Turn it off with `--no-normalize`.
 - `--credits` (default) adds two short chapters: **Opening Credits** ("Title, by Author. Narrated by Kokoro.") and **End Credits** ("This concludes Title, by Author."). A missing author is left out. They are normal chapters, so they appear in `chapters.json`, the M4B, the MP3s and the reader. Use `--no-credits` for none.
+
+### File size
+
+`--quality` sets how hard the final files are compressed. The voice is not generated again, so rerunning a finished book with another setting only repeats the packaging. Both `book2audio` and `book2audio-web` accept it.
+
+| Setting | `.m4b` (AAC) | Chapter MP3s | Both, per hour of audio |
+|---|---|---|---|
+| `high` | 96 kbit/s | VBR 4 | about 56 MB |
+| `standard` (default) | 64 kbit/s | VBR 6 | about 43 MB |
+| `small` | 48 kbit/s | VBR 7 | about 34 MB |
+
+The sizes were measured on a short speech recording in the voice's format (mono, 24 kHz), without covers, so a real book will differ somewhat. `high` is the setting used before this option existed. The MP3s carry a 600 px cover; `cover.jpg` and the `.m4b` keep the 1400 px one.
 
 ### Pronunciations
 

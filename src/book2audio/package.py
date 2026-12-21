@@ -12,6 +12,30 @@ from pathlib import Path
 import soundfile as sf
 
 
+@dataclass(frozen=True)
+class AudioQuality:
+    """How hard the final files are compressed."""
+
+    aac_bitrate: str  # .m4b: AAC bitrate (ffmpeg -b:a)
+    mp3_vbr: int      # chapter MP3s: LAME VBR level (ffmpeg -qscale:a), 0 is the largest
+
+
+# Tuned for the voice's format: one speaker, mono, 24 kHz.
+QUALITIES = {
+    "high": AudioQuality("96k", 4),
+    "standard": AudioQuality("64k", 6),
+    "small": AudioQuality("48k", 7),
+}
+DEFAULT_QUALITY = "standard"
+
+
+def get_quality(name: str) -> AudioQuality:
+    try:
+        return QUALITIES[name]
+    except KeyError:
+        raise ValueError(f"Unknown quality {name!r}. Choose one of: {', '.join(QUALITIES)}.") from None
+
+
 class MissingFFmpeg(RuntimeError):
     pass
 
@@ -74,13 +98,14 @@ def _metadata_args(title: str, album: str, author: str, narrator: str, year: str
 
 def wav_to_mp3(wav: Path, mp3: Path, title: str, author: str, track: int, *,
                album: str = "", narrator: str = "", year: str = "", genre: str = "",
-               description: str = "", cover: Path | None = None) -> None:
+               description: str = "", cover: Path | None = None,
+               quality: str = DEFAULT_QUALITY) -> None:
     mp3.parent.mkdir(parents=True, exist_ok=True)
     args = ["-i", str(wav)]
     if cover is not None:
         args += ["-i", str(cover), "-map", "0:a", "-map", "1:v",
                  "-c:v", "copy", "-disposition:v", "attached_pic"]
-    args += ["-codec:a", "libmp3lame", "-qscale:a", "4"]
+    args += ["-codec:a", "libmp3lame", "-qscale:a", str(get_quality(quality).mp3_vbr)]
     args += _metadata_args(title, album or title, author, narrator, year, genre, description)
     args += ["-metadata", f"track={track}", "-id3v2_version", "3", str(mp3)]
     _run(args)
@@ -103,7 +128,8 @@ def _concat_list_line(path: Path) -> str:
 
 def build_m4b(chapters: list[ChapterAudio], out: Path, work_dir: Path, title: str, author: str, *,
               gap_seconds: float = 0.0, narrator: str = "", year: str = "", genre: str = "",
-              description: str = "", cover: Path | None = None) -> None:
+              description: str = "", cover: Path | None = None,
+              quality: str = DEFAULT_QUALITY) -> None:
     """Join chapter WAVs into one AAC .m4b with chapter markers, tags and an attached cover.
 
     gap_seconds of silence go between chapters. The chapter markers are timed from the audio
@@ -153,7 +179,7 @@ def build_m4b(chapters: list[ChapterAudio], out: Path, work_dir: Path, title: st
     if cover is not None:
         args += ["-i", str(cover)]
     args += ["-map", "0:a", "-map_metadata", "1", "-map_chapters", "1",
-             "-c:a", "aac", "-b:a", "96k"]
+             "-c:a", "aac", "-b:a", get_quality(quality).aac_bitrate]
     if cover is not None:
         args += ["-map", "2:v", "-c:v", "copy", "-disposition:v", "attached_pic"]
     args += ["-movflags", "+faststart", "-f", "ipod", str(out)]
