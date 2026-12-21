@@ -13,6 +13,8 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+import soundfile as sf
+
 TARGET_I = -19.0   # integrated loudness, LUFS
 TARGET_TP = -3.0   # true peak ceiling, dBTP
 TARGET_LRA = 11.0  # loudness range, LU
@@ -46,11 +48,14 @@ def apply_gain(src: Path, dst: Path, measured: dict[str, str]) -> None:
     """Write src with the book's measured gain applied (pass 2, linear: one constant gain)."""
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(dst.stem + ".part.wav")
+    # When a peak leaves no room for a linear gain, loudnorm switches to its dynamic mode, which outputs
+    # 192 kHz. Keep the voice's own rate, or every file made from this one is larger for no benefit.
+    rate = sf.info(str(src)).samplerate
     _ffmpeg(["-y", "-i", str(src), "-af",
              f"{_LOUDNORM}:measured_I={measured['input_i']}:measured_TP={measured['input_tp']}"
              f":measured_LRA={measured['input_lra']}:measured_thresh={measured['input_thresh']}"
              f":offset={measured['target_offset']}:linear=true:print_format=summary",
-             "-c:a", "pcm_s16le", str(tmp)])
+             "-ar", str(rate), "-c:a", "pcm_s16le", str(tmp)])
     tmp.replace(dst)
 
 

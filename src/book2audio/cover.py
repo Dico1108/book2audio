@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 COVER_SIZE = 1400  # pixels, square
+MP3_COVER_SIZE = 600  # every chapter MP3 carries its own copy, so it is kept small
 SIDECAR_NAMES = ("cover.jpg", "cover.jpeg", "cover.png")
 GENERATED_BACKGROUND = (34, 48, 60)
 GENERATED_INK = (245, 240, 230)

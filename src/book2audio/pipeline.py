@@ -23,7 +23,15 @@ from .detect import InputKind, detect
 from . import loudness
 from .metadata import BookMetadata, credit_texts, resolve_metadata
 from .models import Book, Chapter
-from .package import ChapterAudio, build_m4b, check_ffmpeg, make_silence, wav_to_mp3
+from .package import (
+    DEFAULT_QUALITY,
+    ChapterAudio,
+    build_m4b,
+    check_ffmpeg,
+    get_quality,
+    make_silence,
+    wav_to_mp3,
+)
 from .pronunciations import apply_pronunciations, load_pronunciations
 from .timings import align_words
 from .tts import SpokenWord, TTSEngine
@@ -46,6 +54,7 @@ class RunOptions:
     chapter_pause: float = DEFAULT_CHAPTER_PAUSE   # silence between chapters in the .m4b, seconds
     cover: Path | None = None                      # --cover: use this picture for the cover
     normalize: bool = True                         # one loudness level for the whole book
+    quality: str = DEFAULT_QUALITY                 # size of the final files: high, standard or small
     credits: bool = True                           # spoken opening and end credit chapters
     # Book details typed on the command line: title, author, narrator, year, description, genre.
     metadata: dict[str, str | None] = field(default_factory=dict)
@@ -513,6 +522,7 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
                     progress: Callable[[dict], None] | None = None) -> Path:
     """Run the full pipeline. Returns the path to the .m4b file."""
     check_ffmpeg()
+    get_quality(opts.quality)  # an unknown name should fail now, not after hours of voicing
     kind = detect(input_path)
     log(f"Input type: {kind.value}")
 
@@ -549,6 +559,9 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
     out.mkdir(parents=True, exist_ok=True)
     cover_path = out / "cover.jpg"
     cover_path.write_bytes(cover_bytes)
+    mp3_cover = work / "cover_mp3.jpg"
+    mp3_cover.parent.mkdir(parents=True, exist_ok=True)
+    mp3_cover.write_bytes(cover.normalize_cover(cover_bytes, cover.MP3_COVER_SIZE))
     log(f"Cover: {cover_path}")
 
     rules = load_pronunciations(opts.pronunciations)
@@ -575,7 +588,7 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
         mp3 = chapter_dir / f"{number:02d} - {_safe_title(chapter.title)}.mp3"
         wav_to_mp3(audio.wav, mp3, chapter.title, book.author, number,
                    album=book.title, narrator=book.narrator, year=book.year,
-                   genre=book.genre, description=book.description, cover=cover_path)
+                   genre=book.genre, description=book.description, cover=mp3_cover, quality=opts.quality)
         mp3s.append(ChapterAudio(title=chapter.title, wav=audio.wav))
         mp3_names.append(mp3.name)
     log(f"Per-chapter MP3s in {chapter_dir}")
@@ -584,7 +597,7 @@ def build_audiobook(input_path: Path, engine: TTSEngine, opts: RunOptions,
     log("Packaging chaptered .m4b...")
     build_m4b(mp3s, m4b, work, book.title, book.author,
               gap_seconds=opts.chapter_pause, narrator=book.narrator, year=book.year,
-              genre=book.genre, description=book.description, cover=cover_path)
+              genre=book.genre, description=book.description, cover=cover_path, quality=opts.quality)
     write_book_manifest(out, book, name, m4b.name, mp3_names, page_timings, voice=opts.voice)
     log(f"Done: {m4b}")
     return m4b

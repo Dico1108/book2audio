@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 
 from . import __version__
 from .cleanup_claude import CleanupAborted, CleanupError
-from .package import MissingFFmpeg
+from .package import DEFAULT_QUALITY, MissingFFmpeg
 from .pipeline import DEFAULT_CHAPTER_PAUSE, DEFAULT_TITLE_PAUSE, RunOptions, build_audiobook
 from .tts import DEFAULT_VOICE, get_engine
 
@@ -51,6 +51,8 @@ def main(
                                            "the EPUB's cover, the PDF's first page, or a generated cover)."),
     normalize: bool = typer.Option(True, "--normalize/--no-normalize",
                                    help="Give the whole book one loudness level (about -19 LUFS), applied to every chapter."),
+    quality: str = typer.Option(DEFAULT_QUALITY, "--quality",
+                                help="Size of the final files: high (largest), standard or small."),
     credits: bool = typer.Option(True, "--credits/--no-credits",
                                  help="Speak an opening credit (title, author, narrator) and an end credit."),
     title: str | None = typer.Option(None, "--title", help="Book title (overrides the book and book.yaml)."),
@@ -88,6 +90,7 @@ def main(
         title_pause=title_pause,
         chapter_pause=chapter_pause,
         normalize=normalize,
+        quality=quality,
         credits=credits,
         cover=cover,
         metadata={"title": title, "author": author, "narrator": narrator,
